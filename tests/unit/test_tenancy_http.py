@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app import deps
+from apps.api.app.api.routes import platform as platform_routes
 from apps.api.app.config import settings
 from apps.api.app.main import app
 from packages.rag.pipeline import RAGResponse
@@ -31,6 +32,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mailer: RecordingMai
     monkeypatch.setattr(settings, "platform_db_path", str(tmp_path / "platform.db"))
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "platform_base_domain", "spootnik.ru")
+    # Тесты регистрируют много организаций с одного «IP» TestClient'а —
+    # отключаем антиспам-лимит формы заявки.
+    monkeypatch.setattr(platform_routes, "_SIGNUP_MAX_PER_HOUR", 10_000)
     deps.reset_platform_store()
     auth = AdminAuthService("admin", "secret")
     app.dependency_overrides[deps.get_admin_auth] = lambda: auth
@@ -74,7 +78,7 @@ def test_operator_console_is_on_the_landing_host(client: TestClient) -> None:
 def test_application_reaches_the_queue_only_after_both_steps(client: TestClient, mailer: RecordingMailer) -> None:
     registered = client.post(
         "/v1/platform/register",
-        json={"name": "Acme", "phone": "8 999 000 11 22", "email": "owner@acme.org"},
+        json={"name": "Acme", "phone": "8 999 000 11 22", "email": "owner@acme.org", "consent": True},
     )
     assert registered.status_code == 200, registered.text
     assert registered.json() == {"status": "email_sent"}
@@ -94,7 +98,7 @@ def test_application_reaches_the_queue_only_after_both_steps(client: TestClient,
 
     taken = client.post(
         "/v1/platform/register",
-        json={"name": "Другая", "phone": "+79990001123", "email": "owner@acme.org"},
+        json={"name": "Другая", "phone": "+79990001123", "email": "owner@acme.org", "consent": True},
     )
     assert taken.status_code == 409
     assert len(mailer.messages) == 1
@@ -140,15 +144,53 @@ def test_failed_letter_does_not_lock_the_mailbox(client: TestClient, mailer: Rec
     mailer.fail = True
     failed = client.post(
         "/v1/platform/register",
-        json={"name": "Acme", "phone": "+79990001122", "email": "owner@acme.org"},
+        json={"name": "Acme", "phone": "+79990001122", "email": "owner@acme.org", "consent": True},
     )
     assert failed.status_code == 502
     mailer.fail = False
     retried = client.post(
         "/v1/platform/register",
-        json={"name": "Acme", "phone": "+79990001122", "email": "owner@acme.org"},
+        json={"name": "Acme", "phone": "+79990001122", "email": "owner@acme.org", "consent": True},
     )
     assert retried.status_code == 200, retried.text
+
+
+def test_register_requires_consent_honeypot_and_rate_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    denied = client.post(
+        "/v1/platform/register",
+        json={"name": "Без согласия", "phone": "+79990001155", "email": "noconsent@example.org"},
+    )
+    assert denied.status_code == 400
+
+    honeypot = client.post(
+        "/v1/platform/register",
+        json={
+            "name": "Бот",
+            "phone": "+79990001166",
+            "email": "bot@example.org",
+            "consent": True,
+            "website": "http://spam.example",
+        },
+    )
+    assert honeypot.status_code == 200
+    assert honeypot.json() == {"status": "email_sent"}
+
+    platform_routes._signup_hits.clear()
+    monkeypatch.setattr(platform_routes, "_SIGNUP_MAX_PER_HOUR", 2)
+    for number, email in (("001", "limit1@example.org"), ("002", "limit2@example.org")):
+        ok = client.post(
+            "/v1/platform/register",
+            json={"name": "Фонд", "phone": f"+7999000{number}", "email": email, "consent": True},
+        )
+        assert ok.status_code == 200, ok.text
+    blocked = client.post(
+        "/v1/platform/register",
+        json={"name": "Фонд", "phone": "+79990000003", "email": "limit3@example.org", "consent": True},
+    )
+    assert blocked.status_code == 429
+    assert "Слишком много заявок" in blocked.json()["detail"]
 
 
 def test_pending_host_shows_site_but_chat_stays_closed(client: TestClient, mailer: RecordingMailer) -> None:

@@ -226,10 +226,10 @@ def test_starter_questions_stay_on_that_tenant(tmp_path: Path) -> None:
 
 def test_signup_reserves_slug_and_creates_pending_tenant(tmp_path: Path) -> None:
     store = PlatformStore(tmp_path / "platform.db")
-    issued = store.start_signup(name="Фонд А", phone="8 (999) 000-11-22", email="owner@acme.org", ttl_seconds=3600)
+    issued = store.start_signup(name="Фонд А", phone="8 (999) 000-11-22", email="owner@acme.org", ttl_seconds=3600, consent=True)
     assert store.list_tenants() == []
     with pytest.raises(EmailTakenError):
-        store.start_signup(name="Другой", phone="+79990001123", email="owner@acme.org", ttl_seconds=3600)
+        store.start_signup(name="Другой", phone="+79990001123", email="owner@acme.org", ttl_seconds=3600, consent=True)
 
     opened = store.open_signup(issued.token)
     assert opened.step == "organization"
@@ -242,7 +242,7 @@ def test_signup_reserves_slug_and_creates_pending_tenant(tmp_path: Path) -> None
     )
     assert saved.step == "widget"
     assert saved.phone == "+7 900 100-00-00"
-    other = store.start_signup(name="Фонд Б", phone="+79990001133", email="owner@beta.org", ttl_seconds=3600)
+    other = store.start_signup(name="Фонд Б", phone="+79990001133", email="owner@beta.org", ttl_seconds=3600, consent=True)
     with pytest.raises(SlugTakenError):
         store.save_signup_organization(other.token, slug="acme", password="secret123")
 
@@ -262,10 +262,10 @@ def test_signup_reserves_slug_and_creates_pending_tenant(tmp_path: Path) -> None
     assert settings.show_sources is True
     assert store.open_signup(issued.token).step == "done"
     with pytest.raises(EmailTakenError):
-        store.start_signup(name="Фонд А", phone="+79990001122", email="owner@acme.org", ttl_seconds=3600)
+        store.start_signup(name="Фонд А", phone="+79990001122", email="owner@acme.org", ttl_seconds=3600, consent=True)
 
-    expired = store.start_signup(name="Старая", phone="+79990001144", email="old@acme.org", ttl_seconds=-1)
-    replacement = store.start_signup(name="Старая", phone="+79990001144", email="old@acme.org", ttl_seconds=3600)
+    expired = store.start_signup(name="Старая", phone="+79990001144", email="old@acme.org", ttl_seconds=-1, consent=True)
+    replacement = store.start_signup(name="Старая", phone="+79990001144", email="old@acme.org", ttl_seconds=3600, consent=True)
     with pytest.raises(PlatformError):
         store.open_signup(expired.token)
     assert store.open_signup(replacement.token).step == "organization"

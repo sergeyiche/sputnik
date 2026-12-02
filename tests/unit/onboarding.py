@@ -57,7 +57,7 @@ def finish_application(
     name = name or slug
     registered = client.post(
         "/v1/platform/register",
-        json={"name": name, "phone": phone, "email": email},
+        json={"name": name, "phone": phone, "email": email, "consent": True, "website": ""},
     )
     assert registered.status_code == 200, registered.text
     token = application_token(mailer.messages[-1]["text"])
