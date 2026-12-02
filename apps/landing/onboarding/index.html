@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Заявка — Спутник</title>
   <style>
-    :root { color-scheme: light; --ink: #2a241c; --muted: #6b6258; --paper: #fbf6ef; --card: #fff; --line: #eadfce; --accent: #fc7f03; }
+    :root { color-scheme: light; --ink: #2a241c; --muted: #6b6258; --paper: #fbf6ef; --card: #fff; --line: #eadfce; --accent: #f57223; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: var(--ink); background: var(--paper); }
     header, main { width: min(640px, calc(100% - 32px)); margin: 0 auto; }
     header { padding: 28px 0 8px; }
-    .mark { font-weight: 700; letter-spacing: 0.04em; }
+    .mark { display: inline-flex; height: 56px; margin-bottom: 14px; }
+    .mark svg { height: 56px; width: auto; display: block; }
     h1 { font-size: 36px; line-height: 1.1; margin: 12px 0; }
     form:not([hidden]), .card:not([hidden]) {
       background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px;
@@ -28,11 +29,96 @@
     .steps .on { color: var(--ink); font-weight: 700; }
     .note { color: var(--muted); margin: 0; }
     .color-row { display: flex; align-items: center; gap: 12px; }
+    .tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border: 1px solid var(--muted);
+      border-radius: 50%;
+      color: var(--muted);
+      font-family: system-ui, sans-serif;
+      font-size: 12px;
+      line-height: 1;
+      cursor: help;
+      justify-self: start;
+    }
+    .tip .tip-bubble {
+      display: none;
+      position: absolute;
+      bottom: 135%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #241d15;
+      color: #fff;
+      font-family: system-ui, sans-serif;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.4;
+      padding: 7px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+      z-index: 10;
+    }
+    .tip:hover .tip-bubble, .tip:focus .tip-bubble { display: block; }
+    .label-row { display: flex; align-items: center; gap: 6px; }
+    #slug-error { color: #b3261e; }
+    input[aria-invalid="true"] { border-color: #b3261e; }
   </style>
 </head>
 <body>
   <header>
-    <div class="mark">СПУТНИК</div>
+    <span class="mark" aria-label="Спутник">
+      <svg viewBox="0 0 980 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Спутник">
+        <defs>
+          <linearGradient id="ob-panel" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#FF9D5C"/><stop offset="1" stop-color="#F57223"/>
+          </linearGradient>
+          <linearGradient id="ob-bubble" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#FF8A3C"/><stop offset="1" stop-color="#E86514"/>
+          </linearGradient>
+        </defs>
+        <g transform="translate(170 256) scale(0.8) translate(-255.9 -256.2)">
+          <g transform="translate(214.5 285) rotate(-45) scale(1.08)">
+            <rect x="-22" y="26" width="28" height="48" rx="4" fill="url(#ob-panel)"/>
+            <rect x="-22" y="-74" width="28" height="48" rx="4" fill="url(#ob-panel)"/>
+            <g stroke="#FFEFE4" stroke-width="1.6" stroke-opacity="0.9">
+              <line x1="-15" y1="26" x2="-15" y2="74"/><line x1="-8" y1="26" x2="-8" y2="74"/><line x1="-1" y1="26" x2="-1" y2="74"/>
+              <line x1="-22" y1="38" x2="6" y2="38"/><line x1="-22" y1="50" x2="6" y2="50"/><line x1="-22" y1="62" x2="6" y2="62"/>
+              <line x1="-15" y1="-74" x2="-15" y2="-26"/><line x1="-8" y1="-74" x2="-8" y2="-26"/><line x1="-1" y1="-74" x2="-1" y2="-26"/>
+              <line x1="-22" y1="-62" x2="6" y2="-62"/><line x1="-22" y1="-50" x2="6" y2="-50"/><line x1="-22" y1="-38" x2="6" y2="-38"/>
+            </g>
+            <rect x="-22" y="26" width="28" height="48" rx="4" fill="none" stroke="#B8561A" stroke-width="1.5" stroke-opacity="0.5"/>
+            <rect x="-22" y="-74" width="28" height="48" rx="4" fill="none" stroke="#B8561A" stroke-width="1.5" stroke-opacity="0.5"/>
+            <rect x="-15" y="22" width="10" height="5" fill="#2A241C"/>
+            <rect x="-15" y="-27" width="10" height="5" fill="#2A241C"/>
+            <rect x="-12" y="-24" width="66" height="48" rx="13" fill="#2A241C"/>
+            <rect x="45" y="-24" width="4.5" height="48" fill="#F57223"/>
+            <circle cx="16" cy="0" r="9" fill="#7A5A33"/>
+            <circle cx="16" cy="0" r="5" fill="#F57223"/>
+            <circle cx="13.6" cy="-2.6" r="1.7" fill="#FFFFFF" opacity="0.45"/>
+            <rect x="28" y="-17" width="4" height="9" rx="2" fill="#7A5A33"/>
+            <rect x="28" y="8" width="4" height="9" rx="2" fill="#7A5A33"/>
+            <rect x="54" y="-3" width="14" height="6" rx="3" fill="#B98A55"/>
+            <path d="M 70,-17 C 82,-18 92,-10 92,0 C 92,10 82,18 70,17 Z" fill="#8A6640" stroke="#2A241C" stroke-width="1.5"/>
+            <circle cx="76" cy="0" r="2.6" fill="#F57223"/>
+          </g>
+          <g fill="none" stroke="#F57223" stroke-width="5" stroke-linecap="round" opacity="0.85">
+            <path d="M 291.1,195.1 A 14 14 0 0 1 304.4,208.4"/>
+            <path d="M 291.9,181.1 A 28 28 0 0 1 318.4,207.6"/>
+            <path d="M 292.6,167.2 A 42 42 0 0 1 332.3,206.9"/>
+          </g>
+          <path d="M 292.5,275 A 22,22 0 0 1 294.6,265.7 L 289.0,249.5 L 305.2,255.1 A 22,22 0 0 1 314.5,253 L 354.5,253 A 22,22 0 0 1 376.5,275 L 376.5,295 A 22,22 0 0 1 354.5,317 L 314.5,317 A 22,22 0 0 1 292.5,295 Z" fill="url(#ob-bubble)"/>
+          <ellipse cx="342.5" cy="265" rx="14" ry="4" fill="#FFFFFF" opacity="0.28" transform="rotate(-18 342.5 265)"/>
+          <g transform="translate(334.5 285) scale(2.6) translate(-12 -12)">
+            <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" fill="none" stroke="#FFF7EF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </g>
+        <text x="330" y="256" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-weight="700" font-size="112" letter-spacing="8" fill="#2A241C" dominant-baseline="central">СПУТНИК</text>
+      </svg>
+    </span>
     <h1>Продолжение заявки</h1>
     <div class="steps" id="steps">
       <span data-step="organization">1. Организация</span>
@@ -46,7 +132,14 @@
       <label>Название <input name="name" readonly /></label>
       <label>Телефон <input name="phone" required inputmode="tel" placeholder="+7 900 000-00-00" /></label>
       <label>Почта <input name="email" readonly /></label>
-      <label>Адрес латиницей <input name="slug" required pattern="[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?" placeholder="mycompany" /></label>
+      <label>
+        <span class="label-row">Имя вашего ИИ-ассистента латиницей
+          <span class="tip" tabindex="0" role="tooltip" aria-label="Придумайте уникальное название для вашего Спутника. Разрешены только латинские буквы, цифры и дефис — без пробелов и других символов">?<span class="tip-bubble">Придумайте уникальное название для вашего Спутника. Разрешены только латинские буквы, цифры и дефис — без пробелов и других символов</span></span>
+        </span>
+        <input name="slug" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="mycompany" aria-describedby="slug-hint slug-error" />
+        <span class="note" id="slug-hint">Латинские буквы, цифры и дефис — например, mycompany</span>
+        <span class="note" id="slug-error" hidden></span>
+      </label>
       <label>Пароль кабинета <input name="password" type="password" minlength="8" required autocomplete="new-password" /></label>
       <label>Ещё раз пароль <input name="password_again" type="password" minlength="8" required autocomplete="new-password" /></label>
       <button type="submit">Дальше</button>
@@ -59,8 +152,8 @@
       <label>Описание рядом с названием <input name="widget_description" maxlength="150" /></label>
       <label>Цветовая схема
         <span class="color-row">
-          <input name="primary_color" type="color" value="#fc7f03" />
-          <input name="color_text" value="#fc7f03" maxlength="7" />
+          <input name="primary_color" type="color" value="#f57223" />
+          <input name="color_text" value="#f57223" maxlength="7" />
         </span>
       </label>
       <button type="submit">Отправить заявку</button>
@@ -127,10 +220,41 @@
       if (/^#[0-9a-fA-F]{6}$/.test(colorText.value)) color.value = colorText.value
     })
 
+    // Имя ассистента (slug): только символы, допустимые в URL.
+    const slugInput = organization.elements.slug
+    const slugError = document.getElementById('slug-error')
+    const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
+
+    function slugProblem(value) {
+      if (!value) return 'Укажите имя ассистента латиницей'
+      if (value.length < 2) return 'Имя ассистента должно быть не короче двух символов'
+      if (!/^[a-z0-9-]+$/.test(value)) return 'Допустимы только латинские буквы, цифры и дефис'
+      if (!SLUG_RE.test(value)) return 'Дефис нельзя ставить в начале и в конце имени'
+      return ''
+    }
+
+    slugInput.addEventListener('input', () => {
+      // Явно убираем символы, недопустимые для URL: всё, кроме a-z, 0-9 и дефиса.
+      slugInput.value = slugInput.value.toLowerCase().replace(/[^a-z0-9-]/g, '')
+      const problem = slugProblem(slugInput.value)
+      slugError.hidden = !problem
+      slugError.textContent = problem
+      slugInput.setAttribute('aria-invalid', problem ? 'true' : 'false')
+    })
+
     organization.addEventListener('submit', async (event) => {
       event.preventDefault()
       const error = document.getElementById('org-error')
       error.textContent = ''
+      const slugProblemText = slugProblem(slugInput.value.trim())
+      if (slugProblemText) {
+        slugError.hidden = false
+        slugError.textContent = slugProblemText
+        slugInput.setAttribute('aria-invalid', 'true')
+        slugInput.focus()
+        return
+      }
+      slugError.hidden = true
       if (organization.elements.password.value !== organization.elements.password_again.value) {
         error.textContent = 'Пароли не совпадают'
         return
@@ -140,7 +264,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token,
-          slug: organization.elements.slug.value,
+          slug: slugInput.value.trim(),
           password: organization.elements.password.value,
           phone: organization.elements.phone.value,
         }),
