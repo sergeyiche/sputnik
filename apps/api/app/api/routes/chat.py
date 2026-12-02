@@ -61,6 +61,8 @@ router = APIRouter(prefix="/v1", tags=["chat"])
 
 _SESSION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
+LLM_FALLBACK_ANSWER = "Извините, у меня не получилось обработать запрос, попробуйте позже"
+
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
@@ -117,13 +119,27 @@ async def chat(
 ):
     tenant = _require_chat_tenant()
     tenant_id = None if tenant is None else tenant.id
-    prepared = _prepare_turn(
-        rag,
-        dialogue,
-        tenant_id,
-        http_request.headers.get("x-session-id") or session_id,
-        request.message,
-    )
+    try:
+        prepared = _prepare_turn(
+            rag,
+            dialogue,
+            tenant_id,
+            http_request.headers.get("x-session-id") or session_id,
+            request.message,
+        )
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").exception(
+            "Chat preparation failed for tenant %s: %s", _tenant_label(tenant), exc
+        )
+        _record_chat_error(tenant, exc)
+        raw_session_id = http_request.headers.get("x-session-id") or session_id
+        return _llm_failure_response(
+            dialogue,
+            tenant,
+            tenant_id,
+            session_id=_clean_session_id(raw_session_id) or str(uuid.uuid4()),
+            user_text=request.message,
+        )
     if prepared.action is not None:
         prepared = _execute_action(
             prepared,
@@ -174,17 +190,19 @@ async def chat(
             skills=(skill.payload() if skill else []),
         )
     except Exception as exc:
-        logging.getLogger("uvicorn.error").exception("Chat failed: %s", exc)
+        logging.getLogger("uvicorn.error").exception(
+            "Chat LLM query failed for tenant %s: %s", _tenant_label(tenant), exc
+        )
         _record_chat_error(tenant, exc)
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Не удалось получить ответ от LLM. "
-                "Проверьте GIGACHAT_AUTHORIZATION_KEY, GIGACHAT_MODEL "
-                f"(доступны: GigaChat-2, GigaChat-2-Pro, GigaChat-2-Max) и индексацию. "
-                f"Ошибка: {exc}"
-            ),
-        ) from exc
+        return _llm_failure_response(
+            dialogue,
+            tenant,
+            tenant_id,
+            session_id=prepared.session_id,
+            user_text=request.message,
+            topic=prepared.new_topic,
+            skills=skill.payload() if skill else [],
+        )
 
     disclaimer = _disclaimer_for(tenant)
     answer = _with_answer_suffix(result.answer, prepared.answer_suffix, disclaimer)
@@ -609,6 +627,56 @@ def _direct_response(
     return response
 
 
+def _tenant_label(tenant) -> str:
+    """Human-readable tenant identity for error logs."""
+    if tenant is None:
+        return "legacy (no tenant)"
+    return f"{tenant.name!r} (id={tenant.id}, slug={tenant.slug})"
+
+
+def _llm_failure_response(
+    dialogue: DialogueStore,
+    tenant,
+    tenant_id: int | None,
+    *,
+    session_id: str,
+    user_text: str,
+    topic: str = "",
+    skills: list[dict] | None = None,
+) -> Response:
+    """Polite 200 fallback: the widget always gets an assistant reply, never a 5xx.
+
+    The technical details stay in the server log (see the caller), so the visitor
+    only sees the apology and support can read the real reason in the logs.
+    """
+    disclaimer = _disclaimer_for(tenant)
+    answer = append_disclaimer(LLM_FALLBACK_ANSWER, disclaimer)
+    sid = dialogue.record_exchange(
+        session_id,
+        tenant_id=tenant_id,
+        user_text=user_text,
+        answer_text=answer,
+        sources=[],
+        topic=topic,
+    )
+    payload = ChatResponse(
+        answer=answer,
+        sources=[],
+        session_id=sid,
+        disclaimer=disclaimer,
+        skills=skills or [],
+        suggestions=[],
+    )
+    body = json.dumps(payload.model_dump(), ensure_ascii=False, indent=2) + "\n"
+    response = Response(
+        content=body,
+        media_type="application/json; charset=utf-8",
+        headers={"X-Session-Id": sid},
+    )
+    _remember_session(response, sid)
+    return response
+
+
 def _persist_memories(
     dialogue: DialogueStore,
     rag: RAGPipeline,
@@ -742,10 +810,16 @@ async def _stream_answer(
             async for event in relay(_refresh_gigachat_clients()):
                 yield event
     except Exception as exc:
+        logging.getLogger("uvicorn.error").exception(
+            "Chat stream failed for tenant %s: %s", _tenant_label(tenant), exc
+        )
         _record_chat_error(tenant, exc)
-        error_payload = json.dumps({"error": str(exc)}, ensure_ascii=False)
-        yield f"data: {error_payload}\n\n"
-        return
+        if full_answer:
+            apology = f"\n\n{LLM_FALLBACK_ANSWER}"
+        else:
+            apology = append_disclaimer(LLM_FALLBACK_ANSWER, _disclaimer_for(tenant))
+        full_answer += apology
+        yield f"data: {json.dumps({'token': apology}, ensure_ascii=False)}\n\n"
 
     sid = dialogue.record_exchange(
         prepared.session_id,

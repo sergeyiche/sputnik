@@ -222,8 +222,7 @@ export function useChat(options: UseChatOptions) {
         .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)
         .slice(0, suggestionCount)
     } catch (e) {
-      assistantMsg.content =
-        'Не удалось получить ответ. Проверьте подключение к API и попробуйте снова.'
+      assistantMsg.content = 'Извините, у меня не получилось обработать запрос, попробуйте позже'
       assistantMsg.streaming = false
       error.value = e instanceof Error ? e.message : 'Unknown error'
     } finally {

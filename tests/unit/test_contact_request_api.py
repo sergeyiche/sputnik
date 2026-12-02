@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -244,3 +245,74 @@ def test_mailer_failure_is_honest(chat_client) -> None:
     assert "Наш специалист свяжется" not in answer
     requests = store.list_contact_requests(tenant.id)
     assert len(requests) == 1 and requests[0].status == "failed"
+
+
+class _FailingRag:
+    """RAG whose LLM query always fails, e.g. DNS or network outage."""
+
+    def __init__(self) -> None:
+        self.llm = _LLM()
+        self.calls = 0
+
+    def query(self, message: str, history: list | None = None, **kwargs: object) -> RAGResponse:
+        self.calls += 1
+        raise OSError("[Errno -5] No address associated with hostname")
+
+    async def astream_query(self, message: str, history: list | None = None, **kwargs: object):
+        self.calls += 1
+        raise OSError("[Errno -5] No address associated with hostname")
+        yield  # pragma: no cover
+
+
+def test_llm_failure_returns_polite_answer(
+    chat_client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, store, tenant, mailer, _ = chat_client
+    failing = _FailingRag()
+    app.dependency_overrides[deps.get_rag_pipeline] = lambda: failing
+    with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
+        response = _chat(client, "Что такое болезнь Паркинсона?", "sess-api-llm-fail")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "Извините, у меня не получилось обработать запрос, попробуйте позже" in body["answer"]
+    assert body["sources"] == []
+    # Технические детали уходят в лог с именем тенанта, а не в ответ.
+    assert "Acme" in caplog.text
+    assert "No address associated with hostname" in caplog.text
+    assert failing.calls == 1
+
+
+def test_llm_failure_streams_polite_answer(chat_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, store, tenant, mailer, _ = chat_client
+    failing = _FailingRag()
+    app.dependency_overrides[deps.get_rag_pipeline] = lambda: failing
+    response = client.post(
+        "/v1/chat",
+        headers={"host": "acme.spootnik.ru", "x-session-id": "sess-api-llm-fail-stream"},
+        json={"message": "Что такое болезнь Паркинсона?", "stream": True},
+    )
+    assert response.status_code == 200, response.text
+    text = response.text
+    assert "Извините, у меня не получилось обработать запрос, попробуйте позже" in text
+    assert '"error"' not in text
+    assert '"done": true' in text
+
+
+def test_prepare_failure_returns_polite_answer(
+    chat_client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Сбой до запроса к LLM (например, в разрешении follow-up) — тоже вежливый ответ."""
+    client, store, tenant, mailer, rag = chat_client
+
+    import apps.api.app.api.routes.chat as chat_module
+
+    def boom(*args: object, **kwargs: object):
+        raise OSError("[Errno -5] No address associated with hostname")
+
+    monkeypatch.setattr(chat_module, "_prepare_turn", boom)
+    with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
+        response = _chat(client, "привет", "sess-api-prepare-fail")
+    assert response.status_code == 200, response.text
+    assert "Извините, у меня не получилось обработать запрос, попробуйте позже" in response.json()["answer"]
+    assert "Acme" in caplog.text
+    assert "No address associated with hostname" in caplog.text
