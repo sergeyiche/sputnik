@@ -3,63 +3,762 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Спутник — ассистент на сайте организации</title>
+  <title>Спутник — ИИ-ассистент на сайте организации</title>
+  <meta name="description" content="Спутник — платформа для некоммерческих организаций: ИИ-ассистент на сайте, который отвечает посетителям 24/7 по вашим документам. Первый месяц бесплатно. Настройка без программистов, виджет ставится одной строкой кода." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Спутник" />
+  <meta property="og:title" content="Спутник — ИИ-ассистент на сайте организации" />
+  <meta property="og:description" content="Ответы по вашим документам круглосуточно. База знаний, тон и навыки — в простом кабинете, без программистов. Первый месяц бесплатно." />
+  <meta property="og:url" content="https://spootnik.online/" />
+  <meta property="og:locale" content="ru_RU" />
   <style>
-    :root { color-scheme: light; --ink: #2a241c; --muted: #6b6258; --paper: #fbf6ef; --card: #fff; --line: #eadfce; --accent: #fc7f03; }
+    :root {
+      color-scheme: light;
+      --ink: #2a241c;
+      --muted: #6b6258;
+      --paper: #fff7f0;
+      --card: #ffffff;
+      --line: #f0e3d2;
+      --accent: #f57223;
+      --accent-deep: #b8561a; /* текстовые акценты (AA 4.79:1) */
+      --accent-hover: #d8641f; /* наведение на кнопки */
+      --accent-soft: #fef1e9;
+      --ok: #2e6b2e;
+      --err: #b3261e;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: var(--ink); background: var(--paper); }
-    header, main { width: min(960px, calc(100% - 32px)); margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 28px 0; }
-    .mark { font-weight: 700; letter-spacing: 0.04em; }
-    a.button, button { font-family: inherit; background: var(--accent); color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; text-decoration: none; cursor: pointer; }
-    button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
-    header nav { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-    h1 { font-size: clamp(40px, 6vw, 68px); line-height: 1.05; margin: 12px 0; }
-    .lead { font-size: 22px; max-width: 640px; color: var(--muted); }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 36px 0; }
-    article, form { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
-    h2 { font-size: 20px; margin: 0 0 8px; }
-    form { display: grid; gap: 10px; margin: 12px 0 80px; }
-    label { display: grid; gap: 4px; font-size: 15px; }
-    input { font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
-    .note { color: var(--muted); }
-    @media (max-width: 800px) {
-      .grid { grid-template-columns: 1fr; }
-      form { margin-bottom: 120px; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      line-height: 1.55;
+    }
+    .serif { font-family: Georgia, "Times New Roman", serif; }
+    img, svg { max-width: 100%; }
+
+    /* ---------- шапка ---------- */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(255, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .header-inner {
+      width: min(1100px, calc(100% - 32px));
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+    }
+    .logo { display: inline-flex; align-items: center; height: 60px; }
+    .logo svg { height: 60px; width: auto; display: block; }
+    .main-nav { display: flex; gap: 6px; align-items: center; }
+    .nav-link {
+      font: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+      text-decoration: none;
+      border: 1.5px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 14px;
+      background: transparent;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .nav-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .header-nav { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font: inherit;
+      font-weight: 600;
+      background: var(--accent); /* основной цвет #f57223 */
+      color: #fff;
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 20px;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn--ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1.5px solid var(--accent);
+    }
+    .btn--ghost:hover { background: var(--accent-soft); }
+    .btn--big { padding: 16px 28px; font-size: 18px; }
+    .btn:focus-visible, summary:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* ---------- общая раскладка ---------- */
+    .wrap { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+    section { padding: 64px 0; }
+    .eyebrow {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-deep);
+    }
+    h1, h2, h3 { line-height: 1.15; }
+    h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 12px; }
+    h3 { font-size: 20px; margin: 0 0 8px; }
+    .lead { font-size: 18px; color: var(--muted); margin: 0; max-width: 760px; }
+    .accent { color: var(--accent-deep); }
+
+    /* ---------- hero: ночное небо ---------- */
+    .hero { position: relative; overflow: hidden; padding: 72px 0 56px; }
+    .hero-sky {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      /* Полупрозрачное небо с плавными переходами: ночь → фиолет → тёплое зарево → прозрачность */
+      background: linear-gradient(
+        180deg,
+        rgba(23, 20, 43, 0.94) 0%,
+        rgba(33, 26, 56, 0.88) 16%,
+        rgba(55, 36, 72, 0.76) 32%,
+        rgba(98, 52, 80, 0.58) 48%,
+        rgba(152, 76, 74, 0.38) 63%,
+        rgba(208, 112, 58, 0.18) 78%,
+        rgba(245, 148, 68, 0.05) 92%,
+        rgba(255, 194, 128, 0) 100%
+      );
+      will-change: transform;
+    }
+    .star {
+      position: absolute;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 246, 235, 0.85) 45%, rgba(255, 255, 255, 0) 72%);
+      animation: star-twinkle ease-in-out infinite;
+    }
+    .star--warm {
+      background: radial-gradient(circle, rgba(255, 217, 160, 0.95) 0%, rgba(255, 217, 160, 0.8) 45%, rgba(255, 217, 160, 0) 72%);
+    }
+    .star--rays {
+      background: radial-gradient(circle at 50% 50%, #ffffff 0%, rgba(255, 240, 224, 0.9) 40%, rgba(255, 255, 255, 0) 72%);
+      clip-path: polygon(50% 0%, 56% 38%, 96% 50%, 56% 62%, 50% 100%, 44% 62%, 4% 50%, 44% 38%);
+    }
+    @keyframes star-twinkle {
+      0%, 100% { opacity: 0.45; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.18); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .star { animation: none; }
+    }
+    .hero .wrap { position: relative; z-index: 1; }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 14px;
+      color: var(--muted);
+      margin: 20px 0 20px;
+      text-decoration: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    a.hero-badge:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+    a.hero-badge:hover .dot { transform: scale(1.25); }
+    .hero-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); transition: transform 0.15s ease; }
+    .hero-badge .badge-arrow { color: var(--accent-deep); font-weight: 700; }
+    .hero h1 { font-size: clamp(36px, 5.6vw, 60px); margin: 0 0 16px; max-width: 900px; color: #fff; }
+    .hero .accent { color: #ff9d5c; }
+    .hero .lead { font-size: 20px; color: rgba(255, 240, 222, 0.88); }
+    .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 40px; }
+    .hero-note { font-size: 14px; color: rgba(255, 240, 222, 0.72); margin: 0 0 28px; }
+    .hero .btn--ghost { color: #fff; border-color: #ff9d5c; }
+    .hero .btn--ghost:hover { background: rgba(245, 114, 35, 0.28); color: #fff; }
+    .hero-mission {
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-size: 21px;
+      color: #ffe9d2;
+      border-left: 4px solid #ff9d5c;
+      padding: 6px 0 6px 18px;
+      max-width: 720px;
+      margin: 0;
+    }
+
+    /* ---------- сетки ---------- */
+    .grid { display: grid; gap: 16px; margin: 28px 0 0; }
+    .grid--3 { grid-template-columns: repeat(3, 1fr); }
+    .grid--2 { grid-template-columns: repeat(2, 1fr); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 22px;
+    }
+    .card--hover, .faq details {
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card--hover:hover, .faq details:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      box-shadow: 0 4px 16px rgba(245, 114, 35, 0.14);
+    }
+    .card p { margin: 0; color: var(--muted); }
+    .card .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-deep);
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .card .tag {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent-deep);
+      background: var(--accent-soft);
+      border-radius: 999px;
+      padding: 3px 10px;
+      margin-bottom: 8px;
+    }
+
+    /* ---------- проблема → решение ---------- */
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }
+    .pair .pain { border-left: 4px solid var(--accent); }
+    .pair .fix { border-left: 4px solid var(--accent); }
+
+    /* ---------- шаги и сниппет ---------- */
+    .snippet-card { margin-top: 28px; }
+    .snippet-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+    .snippet-head p { margin: 0; color: var(--muted); font-size: 15px; }
+    pre.code {
+      background: #241d15;
+      color: #ffe9d2;
+      border-radius: 14px;
+      padding: 18px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    /* ---------- демо ---------- */
+    .demo {
+      background:
+        radial-gradient(ellipse 700px 400px at 110% 120%, rgba(252, 127, 3, 0.16), transparent 65%),
+        linear-gradient(180deg, var(--paper), #fff3e4);
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      text-align: center;
+    }
+    .demo .hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 24px 0 0; }
+    .hint {
+      font: inherit;
+      background: var(--card);
+      color: var(--ink);
+      border: 1.5px solid var(--line);
+      border-radius: 999px;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+    .hint:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .demo .demo-note { margin-top: 20px; font-size: 15px; color: var(--muted); }
+
+    /* ---------- кейс ---------- */
+    .case { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; align-items: center; }
+    .case .quote {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      font-style: italic;
+      margin: 0 0 12px;
+    }
+    .case p { margin: 0 0 10px; color: var(--muted); }
+
+    /* ---------- условия ---------- */
+    .price { text-align: center; }
+    a.price { text-decoration: none; color: inherit; }
+    .price .amount { font-size: clamp(34px, 4.5vw, 48px); font-weight: 800; margin: 8px 0 4px; }
+    .price .amount small { font-size: 18px; font-weight: 600; color: var(--muted); }
+    .price .term { color: var(--muted); margin: 0 0 6px; }
+    .price .free { color: var(--ok); font-weight: 700; margin: 0; }
+    .price .price-link {
+      display: inline-block;
+      margin-top: 10px;
+      color: var(--accent-deep);
+      font-weight: 700;
+    }
+    a.price:hover .price-link { text-decoration: underline; }
+    .pricing-note { margin-top: 20px; text-align: center; color: var(--muted); font-size: 15px; }
+
+    /* ---------- FAQ ---------- */
+    .faq details {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-top: 10px;
+    }
+    .faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after { content: "+"; font-size: 22px; color: var(--accent-deep); flex-shrink: 0; }
+    .faq details[open] summary::after { content: "–"; }
+    .faq details p { margin: 12px 0 0; color: var(--muted); }
+
+    /* ---------- форма и контакты ---------- */
+    .apply { display: grid; grid-template-columns: 1.35fr 1fr; gap: 24px; align-items: start; }
+    form { display: grid; gap: 12px; }
+    label { display: grid; gap: 4px; font-size: 15px; font-weight: 600; }
+    input {
+      font: inherit;
+      font-weight: 400;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+    }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+    .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; font-weight: 400; color: var(--muted); }
+    .hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
+    .form-note { color: var(--muted); font-size: 14px; margin: 0; }
+    .form-ok { color: var(--ok); font-size: 14px; margin: 0; }
+    .form-err { color: var(--err); font-size: 14px; margin: 0; }
+    .contacts .contact-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .contacts a.mail { color: var(--accent-deep); font-weight: 600; }
+    .soon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: inherit;
+      border: 1.5px dashed var(--line);
+      background: var(--card);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 10px 16px;
+      cursor: not-allowed;
+    }
+    .soon-btn .tag { font-size: 11px; font-weight: 700; color: var(--accent-deep); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
+
+    /* ---------- футер ---------- */
+    .site-footer { border-top: 1px solid var(--line); padding: 32px 0 40px; background: #fff3e4; }
+    .footer-inner { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+    .footer-inner p { margin: 8px 0 0; font-size: 14px; color: var(--muted); max-width: 640px; }
+    .footer-inner a { color: var(--accent-deep); }
+    .footer-logo { height: 30px; }
+    .footer-logo svg { height: 30px; width: auto; display: block; }
+
+    /* ---------- адаптив ---------- */
+    @media (max-width: 980px) {
+      .main-nav { display: none; }
+    }
+    @media (max-width: 900px) {
+      .grid--3 { grid-template-columns: 1fr; }
+      .pair { grid-template-columns: 1fr; }
+      .apply { grid-template-columns: 1fr; }
+      .case { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      section { padding: 44px 0; }
+      .logo, .logo svg { height: 50px; }
+      .header-nav #ask { display: none; }
+      .grid--2 { grid-template-columns: 1fr; }
+      .btn--big { width: 100%; }
+      .hero-actions { flex-direction: column; }
+      .hero-actions .btn { width: 100%; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="mark">СПУТНИК</div>
-    <nav>
-      <button class="ghost" type="button" id="ask">Спросить Спутника</button>
-      <a class="button" href="#zayavka">Оставить заявку</a>
-    </nav>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="#top" aria-label="Спутник — на главную">
+        <svg viewBox="0 0 980 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Спутник">
+          <defs>
+            <linearGradient id="lp-panel" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FF9D5C"/><stop offset="1" stop-color="#F57223"/>
+            </linearGradient>
+            <linearGradient id="lp-bubble" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FF8A3C"/><stop offset="1" stop-color="#E86514"/>
+            </linearGradient>
+          </defs>
+          <g transform="translate(170 256) scale(0.8) translate(-255.9 -256.2)">
+            <g transform="translate(214.5 285) rotate(-45) scale(1.08)">
+              <rect x="-22" y="26" width="28" height="48" rx="4" fill="url(#lp-panel)"/>
+              <rect x="-22" y="-74" width="28" height="48" rx="4" fill="url(#lp-panel)"/>
+              <g stroke="#FFEFE4" stroke-width="1.6" stroke-opacity="0.9">
+                <line x1="-15" y1="26" x2="-15" y2="74"/><line x1="-8" y1="26" x2="-8" y2="74"/><line x1="-1" y1="26" x2="-1" y2="74"/>
+                <line x1="-22" y1="38" x2="6" y2="38"/><line x1="-22" y1="50" x2="6" y2="50"/><line x1="-22" y1="62" x2="6" y2="62"/>
+                <line x1="-15" y1="-74" x2="-15" y2="-26"/><line x1="-8" y1="-74" x2="-8" y2="-26"/><line x1="-1" y1="-74" x2="-1" y2="-26"/>
+                <line x1="-22" y1="-62" x2="6" y2="-62"/><line x1="-22" y1="-50" x2="6" y2="-50"/><line x1="-22" y1="-38" x2="6" y2="-38"/>
+              </g>
+              <rect x="-22" y="26" width="28" height="48" rx="4" fill="none" stroke="#B8561A" stroke-width="1.5" stroke-opacity="0.5"/>
+              <rect x="-22" y="-74" width="28" height="48" rx="4" fill="none" stroke="#B8561A" stroke-width="1.5" stroke-opacity="0.5"/>
+              <rect x="-15" y="22" width="10" height="5" fill="#2A241C"/>
+              <rect x="-15" y="-27" width="10" height="5" fill="#2A241C"/>
+              <rect x="-12" y="-24" width="66" height="48" rx="13" fill="#2A241C"/>
+              <rect x="45" y="-24" width="4.5" height="48" fill="#F57223"/>
+              <circle cx="16" cy="0" r="9" fill="#7A5A33"/>
+              <circle cx="16" cy="0" r="5" fill="#F57223"/>
+              <circle cx="13.6" cy="-2.6" r="1.7" fill="#FFFFFF" opacity="0.45"/>
+              <rect x="28" y="-17" width="4" height="9" rx="2" fill="#7A5A33"/>
+              <rect x="28" y="8" width="4" height="9" rx="2" fill="#7A5A33"/>
+              <rect x="54" y="-3" width="14" height="6" rx="3" fill="#B98A55"/>
+              <path d="M 70,-17 C 82,-18 92,-10 92,0 C 92,10 82,18 70,17 Z" fill="#8A6640" stroke="#2A241C" stroke-width="1.5"/>
+              <circle cx="76" cy="0" r="2.6" fill="#F57223"/>
+            </g>
+            <g fill="none" stroke="#F57223" stroke-width="5" stroke-linecap="round" opacity="0.85">
+              <path d="M 291.1,195.1 A 14 14 0 0 1 304.4,208.4"/>
+              <path d="M 291.9,181.1 A 28 28 0 0 1 318.4,207.6"/>
+              <path d="M 292.6,167.2 A 42 42 0 0 1 332.3,206.9"/>
+            </g>
+            <path d="M 292.5,275 A 22,22 0 0 1 294.6,265.7 L 289.0,249.5 L 305.2,255.1 A 22,22 0 0 1 314.5,253 L 354.5,253 A 22,22 0 0 1 376.5,275 L 376.5,295 A 22,22 0 0 1 354.5,317 L 314.5,317 A 22,22 0 0 1 292.5,295 Z" fill="url(#lp-bubble)"/>
+            <ellipse cx="342.5" cy="265" rx="14" ry="4" fill="#FFFFFF" opacity="0.28" transform="rotate(-18 342.5 265)"/>
+            <g transform="translate(334.5 285) scale(2.6) translate(-12 -12)">
+              <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" fill="none" stroke="#FFF7EF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+          </g>
+          <text x="330" y="256" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-weight="700" font-size="112" letter-spacing="8" fill="#2A241C" dominant-baseline="central">СПУТНИК</text>
+        </svg>
+      </a>
+      <nav class="main-nav" aria-label="Разделы страницы">
+        <a class="nav-link" href="#how">Как</a>
+        <a class="nav-link" href="#why">Зачем</a>
+        <a class="nav-link" href="#faq">Вопросы</a>
+        <a class="nav-link" href="#demo">Демо</a>
+        <a class="nav-link" href="#pricing">Цены</a>
+      </nav>
+      <nav class="header-nav" aria-label="Основная навигация">
+        <button class="btn btn--ghost" type="button" id="ask">Спросить Спутника</button>
+        <a class="btn" href="#zayavka">Подключить организацию</a>
+      </nav>
+    </div>
   </header>
-  <main>
-    <p class="lead">Ассистент, который отвечает посетителям сайта по вашим материалам.</p>
-    <h1>Спокойные ответы<br />круглосуточно.</h1>
-    <p class="lead">Организация загружает свои документы. Спутник отвечает по ним на сайте и показывает, откуда взят факт.</p>
-    <div class="grid">
-      <article><h2>Меньше повторов</h2><p>Частые вопросы забирает окно на сайте, а сотрудники остаются для живого разговора.</p></article>
-      <article><h2>Ваши документы</h2><p>Ответ строится по базе организации. Если в ней нет ответа, это говорится прямо.</p></article>
-      <article><h2>Свой адрес</h2><p>После проверки у организации появляется поддомен, кабинет и короткий код для сайта.</p></article>
-    </div>
-    <div class="grid">
-      <article><h2>1. Заявка</h2><p>Напишите название, телефон и почту. Ссылка в письме продолжит заявку.</p></article>
-      <article><h2>2. База</h2><p>Загрузите памятки и ответы, которые можно показывать посетителям.</p></article>
-      <article><h2>3. Код</h2><p>Вставьте фрагмент на сайт. Окно Спутника появится на страницах.</p></article>
-    </div>
-    <form id="zayavka">
-      <h2>Заявка</h2>
-      <label>Название организации <input name="name" required maxlength="200" /></label>
-      <label>Телефон <input name="phone" required inputmode="tel" placeholder="+7 900 000-00-00" /></label>
-      <label>Почта <input name="email" type="email" required maxlength="200" /></label>
-      <button type="submit">Оставить заявку</button>
-      <p class="note" id="result">На почту придёт ссылка. По ней вы укажете адрес и настроите виджет. Страница на поддомене откроется сразу, чат — после проверки.</p>
-    </form>
+
+  <main id="top">
+    <!-- 2. Hero -->
+    <section class="hero">
+      <div class="hero-sky" id="hero-sky" aria-hidden="true"></div>
+      <div class="wrap">
+        <h1>ИИ-ассистент на сайте вашей организации — <span class="accent">за один день</span></h1>
+        <p class="lead">Спутник отвечает посетителям круглосуточно по вашим документам, показывает, откуда взят каждый факт, и честно говорит, когда ответа нет. База знаний, тон общения и навыки — в простом кабинете.</p>
+        <div class="hero-actions">
+          <a class="btn btn--big" href="#zayavka">Оставить заявку</a>
+          <button class="btn btn--big btn--ghost" type="button" id="ask-hero">Задать вопрос ассистенту</button>
+        </div>
+        <p class="hero-note">Первый месяц — бесплатно. Заявка ни к чему не обязывает.</p>
+        <p class="hero-mission">«Мы помогаем людям принимать заболевание и жить полной жизнью — а организациям даём инструмент, который делает поддержку доступной круглосуточно».</p>
+        <a class="hero-badge" href="#case" aria-label="Раздел о пилотном проекте — фонд «Движение — жизнь»"><span class="dot" aria-hidden="true"></span> Пилот — БФ «Движение — жизнь» · fondparkinson.ru <span class="badge-arrow" aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <!-- 3. Проблема → решение -->
+    <section id="why">
+      <div class="wrap">
+        <p class="eyebrow">Зачем это организации</p>
+        <h2>Время сотрудников — самый дефицитный ресурс НКО</h2>
+        <p class="lead">Первичные обращения приходят каждый день, а в сложные моменты люди ищут ответы ночью и в выходные — когда координатор не на связи.</p>
+        <div class="pair">
+          <div class="card card--hover pain"><h3>Рутина съедает время команды</h3><p>«Как получить помощь?», «Какие документы нужны?», «Работаете ли вы в нашем городе?» — на однотипные вопросы уходят часы волонтёров и координаторов.</p></div>
+          <div class="card card--hover fix"><h3>Спутник берёт первичные обращения на себя</h3><p>Частые вопросы закрывает окно на сайте — мгновенно и в любое время. Команда занимается живой работой с людьми.</p></div>
+          <div class="card card--hover pain"><h3>Люди остаются один на один с проблемой</h3><p>Обращения приходят ночью, в выходные и праздники — человек в тревоге ищет ответ и не находит его до утра.</p></div>
+          <div class="card card--hover fix"><h3>Ответ — сразу, 24/7</h3><p>Спокойный, понятный ответ по вашим материалам приходит через секунды — без дозвона, ожидания и привязки к рабочим часам.</p></div>
+          <div class="card card--hover pain"><h3>Поисковики противоречат друг другу</h3><p>Общие чат-боты выдумывают, а в медицине и социальной помощи это недопустимо.</p></div>
+          <div class="card card--hover fix"><h3>Ответы по вашим документам</h3><p>Спутник опирается на вашу базу знаний и показывает источники. Если ответа нет — честно скажет об этом, а не выдумает.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Как это работает -->
+    <section id="how">
+      <div class="wrap">
+        <p class="eyebrow">Как это работает</p>
+        <h2>Три шага — и ассистент на вашем сайте</h2>
+        <div class="grid grid--3">
+          <div class="card card--hover">
+            <span class="num" aria-hidden="true">1</span>
+            <h3>Заявка</h3>
+            <p>Название организации, телефон и почта. Письмо со ссылкой продолжит заявку: адрес поддомена, пароль кабинета, название и цвет виджета.</p>
+          </div>
+          <div class="card card--hover">
+            <span class="num" aria-hidden="true">2</span>
+            <h3>База знаний</h3>
+            <p>Загрузите памятки, программы и ответы на частые вопросы в кабинете и нажмите «Импорт». Хотя бы один документ — обязательное условие включения виджета.</p>
+          </div>
+          <div class="card card--hover">
+            <span class="num" aria-hidden="true">3</span>
+            <h3>Код на сайт</h3>
+            <p>Вставьте фрагмент на страницы сайта. Окно Спутника появится там, где оно нужно посетителям.</p>
+          </div>
+        </div>
+        <div class="card snippet-card">
+          <div class="snippet-head">
+            <p>Фрагмент для сайта — <strong>одна строка</strong>:</p>
+            <button class="btn btn--ghost" type="button" id="copy-snippet">Скопировать код</button>
+          </div>
+          <pre class="code" id="snippet-code">&lt;link rel="stylesheet" href="https://mycompany.spootnik.online/widget/sputnik.css" /&gt;
+&lt;script src="https://mycompany.spootnik.online/widget/sputnik.js" defer&gt;&lt;/script&gt;
+&lt;sputnik-widget&gt;&lt;/sputnik-widget&gt;</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Возможности -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Возможности</p>
+        <h2>Всё, что нужно для поддержки посетителей</h2>
+        <div class="grid grid--3">
+          <div class="card card--hover"><h3>Ответы по вашим документам</h3><p>Ассистент отвечает по базе знаний организации и показывает номера источников — каждое утверждение можно проверить.</p></div>
+          <div class="card card--hover"><h3>Настройка тона и ценностей</h3><p>Тон общения, голос и миссия настраиваются в кабинете — ассистент продолжает бренд организации, а не звучит «из коробки».</p></div>
+          <div class="card card--hover"><h3>Навыки под ваши темы</h3><p>Правила поведения для важных сценариев: подбор специалиста, правовая тема, передача контакта — настраиваются без кода.</p></div>
+          <div class="card card--hover"><h3>Свой поддомен и изоляция</h3><p>У организации отдельное пространство: своя база, свой промпт, свои диалоги. Данные разных организаций не пересекаются.</p></div>
+          <div class="card card--hover"><h3>Мессенджеры</h3><p><span class="tag">скоро</span><br />Ассистент будет отвечать в Telegram и MAX — там, где ваша аудитория уже общается.</p></div>
+          <div class="card card--hover"><h3>Прозрачные условия</h3><p>Тестовый месяц — бесплатно. Далее — тариф «Стандартный» 16 000 ₽ в месяц; для НКО есть Pro bono — информационное партнёрство.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Живое демо -->
+    <section class="demo" id="demo">
+      <div class="wrap">
+        <p class="eyebrow">Живое демо</p>
+        <h2>Поговорите со Спутником</h2>
+        <p class="lead" style="margin: 0 auto;">Это окно и есть продукт. Задайте вопрос — и посмотрите, как ассистент отвечает по своей базе знаний и помогает настроить такую же базу вам.</p>
+        <div class="hints">
+          <button class="hint" type="button" data-open-widget>Что такое Спутник и как он работает?</button>
+          <button class="hint" type="button" data-open-widget>Как настроить тон общения и навыки?</button>
+          <button class="hint" type="button" data-open-widget>Как ассистент использует базу знаний организации?</button>
+        </div>
+        <p class="demo-note">Спутник расскажет о платформе и поможет настроить виджет вашей организации — просто спросите.</p>
+      </div>
+    </section>
+
+    <!-- 7. Кейс фонда -->
+    <section id="case">
+      <div class="wrap case">
+        <div>
+          <p class="eyebrow">Пилотный проект</p>
+          <h2>БФ «Движение — жизнь»</h2>
+          <p class="quote">Спутник работает на сайте фонда как тёплый навигатор для людей с болезнью Паркинсона и их близких: помогает разобраться в диагнозе, найти врача и узнать о программах фонда.</p>
+          <p>Фонд полностью открыл свой кейс для рассказа на этой странице. Сейчас мы вместе собираем обратную связь от пациентов и их близких — цифры и истории появятся здесь по мере накопления.</p>
+          <p><a class="btn btn--ghost" href="https://fondparkinson.ru" target="_blank" rel="noopener noreferrer">Сайт фонда →</a></p>
+        </div>
+        <div class="card" style="text-align:center;">
+          <p class="eyebrow" style="margin-top:0;">Первый клиент платформы</p>
+          <p style="font-size:44px; font-weight:800; color:var(--accent-deep); margin:4px 0;">24/7</p>
+          <p>ассистент отвечает пациентам и близким фонда — ночью, в выходные и праздники.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Условия -->
+    <section id="pricing">
+      <div class="wrap">
+        <p class="eyebrow">Условия</p>
+        <h2>Прозрачные тарифы</h2>
+        <div class="grid grid--3">
+          <div class="card price card--hover">
+            <h3>Тестовый период</h3>
+            <p class="amount">0 ₽</p>
+            <p class="term">первый месяц</p>
+            <p class="free">Полностью бесплатно</p>
+          </div>
+          <a class="card price card--hover" href="#pro-bono" aria-label="Тариф Pro bono — информационное партнёрство, подробнее в разделе ниже">
+            <h3>Pro bono <span style="display:block; font-size: 13px; font-weight: 600; color: var(--muted);">для общественного блага</span></h3>
+            <p class="amount">0 ₽</p>
+            <p class="term">информационное партнёрство</p>
+            <p class="free">Условно бесплатно</p>
+            <span class="price-link">Узнать больше →</span>
+          </a>
+          <div class="card price card--hover">
+            <h3>Стандартный</h3>
+            <p class="amount">16 000 ₽ <small>/ месяц</small></p>
+            <p class="term">после тестового периода</p>
+          </div>
+        </div>
+        <p class="pricing-note">Демо-виджет на этой странице бесплатный всегда. Остались вопросы — напишите на <a href="mailto:privet@spootnik.online">privet@spootnik.online</a>.</p>
+      </div>
+    </section>
+
+    <!-- 9. FAQ -->
+    <section class="faq" id="faq">
+      <div class="wrap" style="max-width: 820px;">
+        <p class="eyebrow">Вопросы и ответы</p>
+        <h2>Частые вопросы</h2>
+        <details>
+          <summary>Сколько это стоит?</summary>
+          <p>Первый месяц — полностью бесплатно: тестируйте на своих документах. Далее — тариф «Стандартный», 16 000 ₽ в месяц. Некоммерческим организациям доступен тариф <a href="#pro-bono">Pro bono</a> — условно бесплатный при информационном партнёрстве. Демо-виджет на этой странице бесплатный всегда.</p>
+        </details>
+        <details>
+          <summary>Нужен ли программист?</summary>
+          <p>Нет. Документы загружаются в кабинете, виджет ставится одной строкой кода, внешний вид и тексты меняются без программиста.</p>
+        </details>
+        <details>
+          <summary>Как быстро мы запустимся?</summary>
+          <p>Заявка занимает минуты, подтверждение — обычно до одного рабочего дня. Сам запуск — от нескольких часов до нескольких дней: зависит от объёма документов.</p>
+        </details>
+        <details>
+          <summary>Что с нашими данными?</summary>
+          <p>Организация работает в изолированном пространстве: своя база знаний, свой промпт, свои диалоги. Платформа использует российскую модель GigaChat, работающую в правовом поле РФ; возможен запуск в закрытом контуре.</p>
+        </details>
+        <details>
+          <summary>Можно ли подключить мессенджеры?</summary>
+          <p>Telegram и MAX — в развитии: кнопки на этой странице активируются, когда каналы откроются.</p>
+        </details>
+        <details>
+          <summary>Что будет, если в базе нет ответа?</summary>
+          <p>Спутник честно скажет, что ответа нет, и направит к специалисту, — а не выдумает.</p>
+        </details>
+        <details>
+          <summary>Можно ли менять цвет, тексты и тон?</summary>
+          <p>Да, всё в кабинете: цвет, заголовок, приветствие, юридические тексты, тон общения и навыки.</p>
+        </details>
+        <details>
+          <summary>Что будет, если платформа нам не подойдёт?</summary>
+          <p>Демо-виджет бесплатный, заявка ни к чему не обязывает. Напишите на <a href="mailto:privet@spootnik.online">privet@spootnik.online</a> — ответим на вопросы и поможем разобраться.</p>
+        </details>
+        <details>
+          <summary>Ассистент заменяет консультацию врача?</summary>
+          <p>Нет. Ассистент даёт справочную информацию по материалам организации и не заменяет консультацию специалиста.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- 9a. Pro bono -->
+    <section id="pro-bono">
+      <div class="wrap">
+        <p class="eyebrow">Специальный тариф</p>
+        <h2>Pro bono — для общественного блага</h2>
+        <p class="lead">ИИ-ассистент «Спутник» может быть условно бесплатным для вашей организации при заключении договора взаимного информационного партнёрства.</p>
+        <div class="pair" style="margin-top: 28px;">
+          <div class="card card--hover"><h3>Что делаете вы</h3><p>Освещаете личный опыт использования Спутника на своих медиа-ресурсах: сайт, соцсети, мероприятия.</p></div>
+          <div class="card card--hover"><h3>Что делает Спутник</h3><p>Рассказывает о вашем кейсе своей аудитории: публикации о вашем опыте и результатах.</p></div>
+        </div>
+        <div class="grid grid--2" style="margin-top: 16px;">
+          <div class="card card--hover"><h3>Ассистент без абонентской платы</h3><p>Полный функционал платформы — база знаний, промпт, навыки, виджет — на условиях партнёрства.</p></div>
+          <div class="card card--hover"><h3>Публичность вашего опыта</h3><p>Ваш кейс видят другие организации и эксперты — это новые партнёры, доноры и подопечные.</p></div>
+          <div class="card card--hover"><h3>Репутация открытой организации</h3><p>Вы показываете аудитории, что внедряете современные инструменты заботы о людях.</p></div>
+          <div class="card card--hover"><h3>Приоритетная поддержка</h3><p>Сопровождение при запуске и доступ к новым возможностям платформы в числе первых.</p></div>
+          <div class="card card--hover"><h3>Гибкий формат</h3><p>Объём и формы освещения согласуем под ваши ресурсы — партнёрство без жёстких обязательств.</p></div>
+          <div class="card card--hover"><h3>Сейчас — наш приоритет</h3><p>На первом этапе развития платформы это целевой формат сотрудничества с некоммерческими организациями.</p></div>
+        </div>
+        <p class="lead" style="margin-top: 24px;">Свяжитесь с нами для обсуждения деталей.</p>
+        <div class="hero-actions" style="margin-top: 16px;">
+          <a class="btn" href="mailto:privet@spootnik.online?subject=Pro%20bono%20—%20информационное%20партнёрство">Написать: privet@spootnik.online</a>
+          <a class="btn btn--ghost" href="#zayavka">Оставить заявку</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. Форма и контакты -->
+    <section>
+      <div class="wrap apply" id="zayavka">
+        <div class="card">
+          <p class="eyebrow">Заявка</p>
+          <h2 style="font-size: 30px;">Подключите свою организацию</h2>
+          <p class="form-note" style="margin: 0 0 16px;">На почту придёт ссылка. По ней вы укажете адрес поддомена и настроите виджет. Страница организации откроется сразу, чат — после проверки.</p>
+          <form id="apply-form">
+            <label>Название организации <input name="name" required maxlength="200" autocomplete="organization" /></label>
+            <label>Телефон <input name="phone" required inputmode="tel" placeholder="+7 900 000-00-00" autocomplete="tel" /></label>
+            <label>Почта <input name="email" type="email" required maxlength="200" autocomplete="email" /></label>
+            <label class="consent">
+              <input type="checkbox" name="consent" value="yes" required />
+              <span>Согласен на обработку персональных данных</span>
+            </label>
+            <label class="hp" aria-hidden="true">Не заполняйте это поле <input type="text" name="website" tabindex="-1" autocomplete="off" /></label>
+            <button class="btn btn--big" type="submit" id="submit">Оставить заявку</button>
+            <p class="form-note" id="result">Проверьте папку «Спам», если письма нет несколько минут.</p>
+          </form>
+        </div>
+        <aside class="contacts card">
+          <h3>Контакты</h3>
+          <p style="color: var(--muted); margin: 0;">Ответим на вопросы о платформе и поможем с настройкой.</p>
+          <div class="contact-row">
+            <a class="btn" href="mailto:privet@spootnik.online">privet@spootnik.online</a>
+          </div>
+          <div class="contact-row">
+            <button class="soon-btn" type="button" disabled><span class="tag">скоро</span> Telegram</button>
+            <button class="soon-btn" type="button" disabled><span class="tag">скоро</span> MAX</button>
+          </div>
+          <p class="form-note" style="margin-top: 14px;">Мессенджеры откроем в ближайшее время — здесь появятся активные кнопки.</p>
+        </aside>
+      </div>
+    </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <span class="footer-logo">
+          <svg viewBox="0 0 980 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Спутник">
+            <g transform="translate(170 256) scale(0.8) translate(-255.9 -256.2)">
+              <g transform="translate(214.5 285) rotate(-45) scale(1.08)">
+                <rect x="-22" y="26" width="28" height="48" rx="4" fill="#F57223"/>
+                <rect x="-22" y="-74" width="28" height="48" rx="4" fill="#F57223"/>
+                <g stroke="#FFEFE4" stroke-width="1.6" stroke-opacity="0.9">
+                  <line x1="-15" y1="26" x2="-15" y2="74"/><line x1="-8" y1="26" x2="-8" y2="74"/><line x1="-1" y1="26" x2="-1" y2="74"/>
+                  <line x1="-22" y1="38" x2="6" y2="38"/><line x1="-22" y1="50" x2="6" y2="50"/><line x1="-22" y1="62" x2="6" y2="62"/>
+                </g>
+                <rect x="-12" y="-24" width="66" height="48" rx="13" fill="#2A241C"/>
+                <rect x="45" y="-24" width="4.5" height="48" fill="#F57223"/>
+                <circle cx="16" cy="0" r="9" fill="#7A5A33"/>
+                <circle cx="16" cy="0" r="5" fill="#F57223"/>
+                <circle cx="13.6" cy="-2.6" r="1.7" fill="#FFFFFF" opacity="0.45"/>
+                <path d="M 70,-17 C 82,-18 92,-10 92,0 C 92,10 82,18 70,17 Z" fill="#8A6640" stroke="#2A241C" stroke-width="1.5"/>
+              </g>
+              <g fill="none" stroke="#F57223" stroke-width="5" stroke-linecap="round" opacity="0.85">
+                <path d="M 291.1,195.1 A 14 14 0 0 1 304.4,208.4"/>
+                <path d="M 291.9,181.1 A 28 28 0 0 1 318.4,207.6"/>
+                <path d="M 292.6,167.2 A 42 42 0 0 1 332.3,206.9"/>
+              </g>
+              <path d="M 292.5,275 A 22,22 0 0 1 294.6,265.7 L 289.0,249.5 L 305.2,255.1 A 22,22 0 0 1 314.5,253 L 354.5,253 A 22,22 0 0 1 376.5,275 L 376.5,295 A 22,22 0 0 1 354.5,317 L 314.5,317 A 22,22 0 0 1 292.5,295 Z" fill="#F57223"/>
+              <g transform="translate(334.5 285) scale(2.6) translate(-12 -12)">
+                <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" fill="none" stroke="#FFF7EF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+            </g>
+            <text x="330" y="256" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-weight="700" font-size="112" letter-spacing="8" fill="#2A241C" dominant-baseline="central">СПУТНИК</text>
+          </svg>
+        </span>
+        <p>Спутник — платформа, которая даёт некоммерческим организациям собственного ИИ-ассистента. Ассистент предоставляет справочную информацию и не заменяет консультацию специалиста.</p>
+        <p>© 2026 ИИ-ассистент «Спутник» · <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
+      </div>
+      <div>
+        <p><a class="btn btn--ghost" href="#zayavka">Подключить организацию</a></p>
+        <p><a href="#top">Наверх ↑</a></p>
+      </div>
+    </div>
+  </footer>
+
   <sputnik-widget></sputnik-widget>
   <script>
     ;(function () {
@@ -67,39 +766,145 @@
       const origin = location.protocol + '//help.' + apex + (location.port ? ':' + location.port : '')
       const css = document.createElement('link')
       css.rel = 'stylesheet'
-      css.href = origin + '/widget/sputnik.css?v=20261127a'
+      css.href = origin + '/widget/sputnik.css?v=20261201a'
       document.head.appendChild(css)
       const theme = document.createElement('link')
       theme.rel = 'stylesheet'
       theme.href = origin + '/v1/widget/theme.css'
       document.head.appendChild(theme)
       const script = document.createElement('script')
-      script.src = origin + '/widget/sputnik.js?v=20261127a'
+      script.src = origin + '/widget/sputnik.js?v=20261201a'
       document.body.appendChild(script)
     })()
-    document.getElementById('ask').addEventListener('click', () => {
+
+    // Звёздное небо: лучистые и круглые звёзды случайного размера (не больше 15px),
+    // параллакс — небо движется при скролле в 12 раз медленнее контента.
+    ;(function () {
+      const sky = document.getElementById('hero-sky')
+      if (!sky) return
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const count = window.innerWidth < 640 ? 45 : 85
+      for (let i = 0; i < count; i++) {
+        const star = document.createElement('span')
+        star.className = 'star'
+        const size = 2 + Math.random() * 10.7 // 2…12.7px; с учётом scale 1.18 в мерцании — не больше 15px
+        star.style.width = size.toFixed(1) + 'px'
+        star.style.height = size.toFixed(1) + 'px'
+        star.style.left = (Math.random() * 100).toFixed(2) + '%'
+        star.style.top = (Math.random() * 62).toFixed(2) + '%'
+        star.style.opacity = (0.35 + Math.random() * 0.55).toFixed(2)
+        if (Math.random() < 0.38) star.classList.add('star--rays')
+        else if (Math.random() < 0.3) star.classList.add('star--warm')
+        if (!reduceMotion) {
+          star.style.animationDuration = (3 + Math.random() * 4).toFixed(1) + 's'
+          star.style.animationDelay = (Math.random() * 6).toFixed(1) + 's'
+        }
+        sky.appendChild(star)
+      }
+      if (reduceMotion) return
+      let ticking = false
+      function updateSky() {
+        // Контент движется со скоростью 1, небо — в 12 раз медленнее.
+        sky.style.transform = 'translate3d(0, ' + (window.scrollY * 11 / 12).toFixed(1) + 'px, 0)'
+        ticking = false
+      }
+      window.addEventListener('scroll', () => {
+        if (!ticking) {
+          window.requestAnimationFrame(updateSky)
+          ticking = true
+        }
+      }, { passive: true })
+      updateSky()
+    })()
+
+    function openWidget() {
       if (window.ParkinsonChatWidget && window.ParkinsonChatWidget.open) {
         window.ParkinsonChatWidget.open()
       } else {
-        // Виджет ещё не загрузился: запомним запрос, он откроет чат после загрузки.
         window.__sputnikOpenRequested = true
         window.dispatchEvent(new Event('sputnik-open'))
       }
+    }
+    document.getElementById('ask').addEventListener('click', openWidget)
+    document.getElementById('ask-hero').addEventListener('click', openWidget)
+    document.querySelectorAll('[data-open-widget]').forEach((el) => el.addEventListener('click', openWidget))
+
+    const snippet = document.getElementById('snippet-code')
+    document.getElementById('copy-snippet').addEventListener('click', async () => {
+      const text = snippet.textContent
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch (_) {
+        const area = document.createElement('textarea')
+        area.value = text
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      }
+      const btn = document.getElementById('copy-snippet')
+      const old = btn.textContent
+      btn.textContent = 'Скопировано ✓'
+      setTimeout(() => { btn.textContent = old }, 1800)
     })
-    document.getElementById('zayavka').addEventListener('submit', async (event) => {
+
+    const SIGNUP_KEY = 'sputnik_signup'
+    const SIGNUP_TTL = 24 * 60 * 60 * 1000
+    const form = document.getElementById('apply-form')
+    const result = document.getElementById('result')
+    const submitBtn = document.getElementById('submit')
+
+    function showStatus(message, kind) {
+      result.textContent = message
+      result.className = kind === 'ok' ? 'form-ok' : kind === 'err' ? 'form-err' : 'form-note'
+    }
+
+    ;(function () {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SIGNUP_KEY) || 'null')
+        if (saved && saved.email && Date.now() - saved.at < SIGNUP_TTL) {
+          showStatus('Вы уже оставляли заявку на ' + saved.email + '. Письмо со ссылкой действует 24 часа — проверьте почту и папку «Спам».', 'note')
+        }
+      } catch (_) { /* localStorage недоступен */ }
+    })()
+
+    form.addEventListener('submit', async (event) => {
       event.preventDefault()
-      const form = event.currentTarget
-      const body = Object.fromEntries(new FormData(form).entries())
-      const result = document.getElementById('result')
-      const response = await fetch('/v1/platform/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data = await response.json().catch(() => ({}))
-      result.textContent = response.ok
-        ? 'Письмо со ссылкой отправлено. Откройте его, чтобы продолжить заявку.'
-        : (data.detail || 'Не удалось отправить заявку')
+      const data = new FormData(form)
+      if (!data.get('consent')) {
+        showStatus('Нужно согласие на обработку персональных данных.', 'err')
+        return
+      }
+      const body = {
+        name: data.get('name'),
+        phone: data.get('phone'),
+        email: data.get('email'),
+        consent: true,
+        website: data.get('website') || '',
+      }
+      submitBtn.disabled = true
+      submitBtn.textContent = 'Отправляем…'
+      try {
+        const response = await fetch('/v1/platform/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        const payload = await response.json().catch(() => ({}))
+        if (response.ok) {
+          try {
+            localStorage.setItem(SIGNUP_KEY, JSON.stringify({ email: body.email, at: Date.now() }))
+          } catch (_) { /* localStorage недоступен */ }
+          showStatus('Письмо со ссылкой отправлено на ' + body.email + '. Откройте его, чтобы продолжить заявку. Проверьте папку «Спам».', 'ok')
+        } else {
+          showStatus(payload.detail || 'Не удалось отправить заявку', 'err')
+        }
+      } catch (_) {
+        showStatus('Не удалось отправить заявку. Проверьте соединение и попробуйте ещё раз.', 'err')
+      } finally {
+        submitBtn.disabled = false
+        submitBtn.textContent = 'Оставить заявку'
+      }
     })
   </script>
 </body>
