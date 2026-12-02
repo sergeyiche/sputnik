@@ -876,7 +876,9 @@
           const start = wrapperTop - window.innerHeight
           const span = Math.max(1, maxScroll - start)
           const progress = Math.min(1, Math.max(0, (window.scrollY - start) / span))
-          const shift = -bottomWrap.offsetHeight * (1 - progress)
+          // Смещение всего на высоту вьюпорта: верхний (светлый) край неба первым
+          // появляется в кадре, затем небо проплывает вверх и садится у низа.
+          const shift = -window.innerHeight * (1 - progress)
           bottomSky.style.transform = 'translate3d(0, ' + shift.toFixed(1) + 'px, 0)'
         }
         ticking = false
