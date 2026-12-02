@@ -59,3 +59,6 @@ temp/
 
 # Docker / local overrides
 docker-compose.override.yml
+
+# Локальный DOCKER_CONFIG для сборки образов (обход ограничений записи buildx)
+.docker-config/

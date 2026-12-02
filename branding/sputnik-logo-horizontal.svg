@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 512" width="980" height="512">
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8F94DB"/>
+      <stop offset="1" stop-color="#6E74C8"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7B81D2"/>
+      <stop offset="1" stop-color="#646AC2"/>
+    </linearGradient>
+    <filter id="satShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#2E3049" flood-opacity="0.18"/>
+    </filter>
+    <filter id="bubShadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#2E3049" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Знак -->
+  <g transform="translate(170 256) scale(0.8) translate(-255.9 -256.2)">
+    <g transform="translate(214.5 285) rotate(-45) scale(1.08)" filter="url(#satShadow)">
+      <rect x="-22" y="26" width="28" height="48" rx="4" fill="url(#panel)"/>
+      <rect x="-22" y="-74" width="28" height="48" rx="4" fill="url(#panel)"/>
+      <g stroke="#DCE0F4" stroke-width="1.6" stroke-opacity="0.9">
+        <line x1="-15" y1="26" x2="-15" y2="74"/><line x1="-8" y1="26" x2="-8" y2="74"/><line x1="-1" y1="26" x2="-1" y2="74"/>
+        <line x1="-22" y1="38" x2="6" y2="38"/><line x1="-22" y1="50" x2="6" y2="50"/><line x1="-22" y1="62" x2="6" y2="62"/>
+        <line x1="-15" y1="-74" x2="-15" y2="-26"/><line x1="-8" y1="-74" x2="-8" y2="-26"/><line x1="-1" y1="-74" x2="-1" y2="-26"/>
+        <line x1="-22" y1="-62" x2="6" y2="-62"/><line x1="-22" y1="-50" x2="6" y2="-50"/><line x1="-22" y1="-38" x2="6" y2="-38"/>
+      </g>
+      <rect x="-22" y="26" width="28" height="48" rx="4" fill="none" stroke="#5A60A8" stroke-width="1.5" stroke-opacity="0.5"/>
+      <rect x="-22" y="-74" width="28" height="48" rx="4" fill="none" stroke="#5A60A8" stroke-width="1.5" stroke-opacity="0.5"/>
+      <rect x="-15" y="22" width="10" height="5" fill="#3A3D5C"/>
+      <rect x="-15" y="-27" width="10" height="5" fill="#3A3D5C"/>
+      <rect x="-12" y="-24" width="66" height="48" rx="13" fill="#3A3D5C"/>
+      <rect x="45" y="-24" width="4.5" height="48" fill="#6E74C8"/>
+      <circle cx="16" cy="0" r="9" fill="#4E5175"/>
+      <circle cx="16" cy="0" r="5" fill="#6E74C8"/>
+      <circle cx="13.6" cy="-2.6" r="1.7" fill="#FFFFFF" opacity="0.45"/>
+      <rect x="28" y="-17" width="4" height="9" rx="2" fill="#4E5175"/>
+      <rect x="28" y="8" width="4" height="9" rx="2" fill="#4E5175"/>
+      <rect x="54" y="-3" width="14" height="6" rx="3" fill="#8B8FA8"/>
+      <path d="M 70,-17 C 82,-18 92,-10 92,0 C 92,10 82,18 70,17 Z" fill="#555A82" stroke="#3A3D5C" stroke-width="1.5"/>
+      <circle cx="76" cy="0" r="2.6" fill="#6E74C8"/>
+    </g>
+    <g fill="none" stroke="#6E74C8" stroke-width="5" stroke-linecap="round" opacity="0.85">
+      <path d="M 291.1,195.1 A 14 14 0 0 1 304.4,208.4"/>
+      <path d="M 291.9,181.1 A 28 28 0 0 1 318.4,207.6"/>
+      <path d="M 292.6,167.2 A 42 42 0 0 1 332.3,206.9"/>
+    </g>
+    <g filter="url(#bubShadow)">
+      <path d="M 292.5,275 A 22,22 0 0 1 294.6,265.7 L 289.0,249.5 L 305.2,255.1 A 22,22 0 0 1 314.5,253 L 354.5,253 A 22,22 0 0 1 376.5,275 L 376.5,295 A 22,22 0 0 1 354.5,317 L 314.5,317 A 22,22 0 0 1 292.5,295 Z" fill="url(#bubble)"/>
+      <ellipse cx="342.5" cy="265" rx="14" ry="4" fill="#FFFFFF" opacity="0.28" transform="rotate(-18 342.5 265)"/>
+      <g transform="translate(334.5 285) scale(2.6) translate(-12 -12)">
+        <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" fill="none" stroke="#F7F8FD" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Текст -->
+  <text x="330" y="256" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-weight="700" font-size="112" letter-spacing="8" fill="#3A3D5C" dominant-baseline="central">СПУТНИК</text>
+</svg>
