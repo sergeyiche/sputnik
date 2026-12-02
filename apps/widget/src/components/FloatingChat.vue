@@ -32,14 +32,16 @@ function isWidgetPosition(value: unknown): value is WidgetPosition {
   return typeof value === 'string' && (WIDGET_POSITIONS as readonly string[]).includes(value)
 }
 
+const variant = ref<'filled' | 'outline'>('filled')
+
 const disclaimer = ref(
   'Этот ассистент предоставляет общую справочную информацию и не заменяет консультацию специалиста.',
 )
-const brand = ref('#fc7f03')
+const brand = ref('#f57223')
 
 function colorScheme(value: string): Record<string, string> {
   const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim())
-  const fallback = '#fc7f03'
+  const fallback = '#f57223'
   const hex = match ? match[1] : fallback.slice(1)
   const full = hex.length === 3 ? hex.split('').map((char) => char + char).join('') : hex
   const rgb = [0, 2, 4].map((index) => Number.parseInt(full.slice(index, index + 2), 16))
@@ -48,10 +50,12 @@ function colorScheme(value: string): Record<string, string> {
   const hexOf = (channels: number[]) =>
     `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`
   const dark = mix(0, 0.12)
+  const ink = mix(0, 0.35)
   const soft = mix(255, 0.9)
   return {
     '--pcw-brand': `#${full}`,
     '--pcw-brand-dark': hexOf(dark),
+    '--pcw-brand-ink': hexOf(ink),
     '--pcw-brand-soft': hexOf(soft),
     '--pcw-brand-shadow': `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.45)`,
   }
@@ -98,6 +102,7 @@ onMounted(async () => {
     if (typeof data.legal_notes === 'string') legalNotes.value = data.legal_notes
     if (typeof data.greeting === 'string') greeting.value = data.greeting
     if (data.primary_color) brand.value = data.primary_color
+    if (data.variant === 'outline') variant.value = 'outline'
     if (isWidgetPosition(data.position)) {
       position.value = data.position
       placeInitially()
@@ -466,7 +471,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="pcw-root" :data-position="position" aria-live="polite" :style="brandStyle">
+  <div
+    class="pcw-root"
+    :class="{ 'pcw-root--outline': variant === 'outline' }"
+    :data-position="position"
+    aria-live="polite"
+    :style="brandStyle"
+  >
     <button
       v-if="!isOpen"
       class="pcw-launcher"
@@ -702,9 +713,10 @@ onUnmounted(() => {
 
 <style scoped>
 .pcw-root {
-  --pcw-brand: #fc7f03;
-  --pcw-brand-dark: #e06e00;
-  --pcw-brand-soft: #fff4e8;
+  --pcw-brand: #f57223;
+  --pcw-brand-dark: #d8641f;
+  --pcw-brand-ink: #9f4a17;
+  --pcw-brand-soft: #fef1e9;
   --pcw-brand-shadow: rgba(252, 127, 3, 0.45);
 
   position: fixed;
@@ -791,6 +803,35 @@ onUnmounted(() => {
 .pcw-launcher:hover {
   transform: scale(1.05);
   background-color: var(--pcw-brand);
+}
+
+/* Вариант «контур» (выбирается во вкладке «Виджет» кабинета, поле variant):
+   без оранжевой заливки кнопки и шапки — только обводка и оранжевые акценты. */
+.pcw-root--outline .pcw-launcher {
+  background: #fff;
+  color: var(--pcw-brand-ink);
+  border: 2px solid var(--pcw-brand);
+}
+
+.pcw-root--outline .pcw-launcher:hover {
+  background: var(--pcw-brand-soft);
+  color: var(--pcw-brand-ink);
+}
+
+.pcw-root--outline .pcw-header {
+  background: #fff;
+  color: var(--pcw-brand-ink);
+  border-bottom: 2px solid var(--pcw-brand);
+}
+
+.pcw-root--outline .pcw-icon-btn {
+  background: var(--pcw-brand-soft);
+  color: var(--pcw-brand-ink);
+}
+
+.pcw-root--outline .pcw-icon-btn:hover {
+  background: var(--pcw-brand);
+  color: #fff;
 }
 
 .pcw-panel {

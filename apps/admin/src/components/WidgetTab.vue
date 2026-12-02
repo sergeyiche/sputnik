@@ -58,6 +58,16 @@ async function copyButtonSnippet() {
         виджета после нажатия «Сохранить»; код на сайте клиента менять не нужно.
       </small>
     </label>
+    <label>Оформление
+      <select v-model="form.variant">
+        <option value="filled">С заливкой цветом (по умолчанию)</option>
+        <option value="outline">Контур: белый фон и цветная обводка</option>
+      </select>
+      <small class="hint">
+        Вариант «контур» убирает цветную заливку кнопки и шапки окна — остаётся обводка и
+        цветные акценты. Применяется после нажатия «Сохранить».
+      </small>
+    </label>
     <label>Приветствие в чате, до 500 символов
       <textarea v-model="form.greeting" maxlength="500" rows="3" />
     </label>

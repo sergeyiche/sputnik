@@ -205,6 +205,7 @@ export interface WidgetSettings {
   disclaimer: string
   legal_notes: string
   position: string
+  variant: string
   logo_url: string
   origin: string
   snippet: string

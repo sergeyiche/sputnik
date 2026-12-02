@@ -16,8 +16,10 @@ from packages.platform.context import scope_var, tenant_var
 from packages.platform.layout import layout_for
 from packages.platform.store import (
     DEFAULT_WIDGET_POSITION,
+    DEFAULT_WIDGET_VARIANT,
     MAX_GREETING,
     WIDGET_POSITIONS,
+    WIDGET_VARIANTS,
     PlatformError,
     PlatformStore,
 )
@@ -34,6 +36,7 @@ class WidgetSettingsBody(BaseModel):
     disclaimer: str = Field(..., min_length=1, max_length=250)
     legal_notes: str = Field(default="", max_length=3000)
     position: str = Field(default=DEFAULT_WIDGET_POSITION)
+    variant: str = Field(default=DEFAULT_WIDGET_VARIANT)
 
 
 _CABINET = frozenset({"pending", "active", "suspended"})
@@ -69,6 +72,7 @@ def _public(store: PlatformStore, tenant) -> dict:
         "disclaimer": settings_row.disclaimer,
         "legal_notes": settings_row.legal_notes,
         "position": position,
+        "variant": settings_row.variant if settings_row.variant in WIDGET_VARIANTS else DEFAULT_WIDGET_VARIANT,
         "logo_url": f"{origin}/v1/widget/logo" if settings_row.logo_name else "",
         "origin": origin,
         "snippet": (
@@ -159,6 +163,7 @@ def put_widget(payload: WidgetSettingsBody, store: PlatformStore = Depends(get_p
             disclaimer=payload.disclaimer,
             legal_notes=payload.legal_notes,
             position=payload.position,
+            variant=payload.variant,
         )
     except PlatformError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -191,6 +196,7 @@ async def upload_logo(
         disclaimer=current.disclaimer,
         legal_notes=current.legal_notes,
         position=current.position,
+        variant=current.variant,
         logo_name=name,
     )
     return _public(store, tenant)

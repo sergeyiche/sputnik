@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-
+from threading import Lock
 from urllib.parse import quote
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
@@ -47,6 +48,8 @@ class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     phone: str = Field(..., min_length=10, max_length=32)
     email: str = Field(..., min_length=3, max_length=200)
+    consent: bool = False
+    website: str = Field(default="", max_length=200)  # honeypot: bots fill it
 
 
 class OrganizationStepRequest(BaseModel):
@@ -64,6 +67,27 @@ class WidgetStepRequest(BaseModel):
 
 
 _SIGNUP_TTL_SECONDS = 24 * 60 * 60
+
+# Мягкий антиспам формы регистрации: не больше SIGNUP_MAX_PER_HOUR заявок
+# с одного IP за час. Процесс один (одноворкерный API), поэтому словарь в памяти.
+_SIGNUP_MAX_PER_HOUR = 5
+_SIGNUP_WINDOW_SECONDS = 60 * 60
+_signup_hits: dict[str, list[float]] = {}
+_signup_lock = Lock()
+
+
+def _rate_limit_signup(request: Request) -> None:
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    with _signup_lock:
+        window = [stamp for stamp in _signup_hits.get(key, []) if now - stamp < _SIGNUP_WINDOW_SECONDS]
+        if len(window) >= _SIGNUP_MAX_PER_HOUR:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Слишком много заявок. Попробуйте через час или напишите на privet@spootnik.online.",
+            )
+        window.append(now)
+        _signup_hits[key] = window
 
 
 class LoginRequest(BaseModel):
@@ -155,6 +179,12 @@ def register(
     mailer: MailtrapMailer = Depends(get_mailer),
 ) -> dict:
     _landing_host()
+    if payload.website.strip():
+        # Honeypot: боты заполняют скрытое поле. Притворяемся успехом и ничего не делаем.
+        return {"status": "email_sent"}
+    if not payload.consent:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Нужно согласие на обработку персональных данных")
+    _rate_limit_signup(request)
     if not mailer.configured:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Отправка писем не настроена")
     try:
@@ -163,6 +193,7 @@ def register(
             phone=payload.phone,
             email=payload.email,
             ttl_seconds=_SIGNUP_TTL_SECONDS,
+            consent=payload.consent,
         )
     except (EmailTakenError, PlatformError) as exc:
         raise _signup_error(exc) from exc

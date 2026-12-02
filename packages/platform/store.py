@@ -26,9 +26,11 @@ DEFAULT_DISCLAIMER = (
     "Этот ассистент предоставляет общую справочную информацию и не заменяет консультацию специалиста."
 )
 DEFAULT_TITLE = "Спутник"
-DEFAULT_COLOR = "#fc7f03"
+DEFAULT_COLOR = "#f57223"
 WIDGET_POSITIONS = ("bottom-right", "bottom-left", "top-right", "top-left")
 DEFAULT_WIDGET_POSITION = "bottom-right"
+WIDGET_VARIANTS = ("filled", "outline")
+DEFAULT_WIDGET_VARIANT = "filled"
 _HEX = set("0123456789abcdef")
 MAX_WIDGET_TITLE = 120
 MAX_WIDGET_DESCRIPTION = 150
@@ -98,6 +100,7 @@ class WidgetSettings:
     legal_notes: str
     logo_name: str
     position: str
+    variant: str = DEFAULT_WIDGET_VARIANT
 
 
 @dataclass(frozen=True)
@@ -332,7 +335,9 @@ class PlatformStore:
             raise PlatformError("Ссылка недействительна или устарела")
         return tenant
 
-    def start_signup(self, *, name: str, phone: str, email: str, ttl_seconds: int) -> IssuedSignup:
+    def start_signup(
+        self, *, name: str, phone: str, email: str, ttl_seconds: int, consent: bool
+    ) -> IssuedSignup:
         """Store an application and return a reusable link token. No organization yet."""
         name = name.strip()
         email = email.strip().lower()
@@ -344,6 +349,8 @@ class PlatformStore:
             raise PlatformError("Укажите название организации")
         if not valid_email(email):
             raise PlatformError("Укажите корректный email")
+        if not consent:
+            raise PlatformError("Нужно согласие на обработку персональных данных")
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         expires = (now + timedelta(seconds=ttl_seconds)).isoformat()
@@ -361,10 +368,10 @@ class PlatformStore:
                 conn.execute("DELETE FROM signups WHERE id = ?", (existing["id"],))
             conn.execute(
                 """
-                INSERT INTO signups (name, phone, email, token_hash, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO signups (name, phone, email, token_hash, expires_at, consent_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (name, phone, email, _token_hash(token), expires, stamp),
+                (name, phone, email, _token_hash(token), expires, stamp, stamp),
             )
         return IssuedSignup(email=email, token=token)
 
@@ -1263,6 +1270,7 @@ class PlatformStore:
             legal_notes=row["legal_notes"],
             logo_name=row["logo_name"],
             position=row["position"] or DEFAULT_WIDGET_POSITION,
+            variant=row["variant"] if row["variant"] in WIDGET_VARIANTS else DEFAULT_WIDGET_VARIANT,
         )
 
     def update_settings(
@@ -1278,6 +1286,7 @@ class PlatformStore:
         legal_notes: str,
         position: str = DEFAULT_WIDGET_POSITION,
         logo_name: str | None = None,
+        variant: str = DEFAULT_WIDGET_VARIANT,
     ) -> WidgetSettings:
         title = title.strip()
         description = description.strip()
@@ -1300,6 +1309,8 @@ class PlatformStore:
             raise PlatformError("Подробная юридическая информация длиннее 3000 символов")
         if position not in WIDGET_POSITIONS:
             raise PlatformError("Положение виджета: bottom-right, bottom-left, top-right или top-left")
+        if variant not in WIDGET_VARIANTS:
+            raise PlatformError("Вариант оформления: filled или outline")
         primary_color = normalize_web_color(primary_color)
         with self._lock, self._session() as conn:
             fields = [
@@ -1311,11 +1322,12 @@ class PlatformStore:
                 disclaimer,
                 legal_notes,
                 position,
+                variant,
             ]
             sql = """
                 UPDATE widget_settings
                 SET title = ?, description = ?, primary_color = ?, show_sources = ?,
-                    greeting = ?, disclaimer = ?, legal_notes = ?, position = ?
+                    greeting = ?, disclaimer = ?, legal_notes = ?, position = ?, variant = ?
             """
             if logo_name is not None:
                 sql += ", logo_name = ?"
@@ -1490,7 +1502,8 @@ class PlatformStore:
                     disclaimer TEXT NOT NULL,
                     legal_notes TEXT NOT NULL,
                     logo_name TEXT NOT NULL DEFAULT '',
-                    position TEXT NOT NULL DEFAULT 'bottom-right'
+                    position TEXT NOT NULL DEFAULT 'bottom-right',
+                    variant TEXT NOT NULL DEFAULT 'filled'
                 );
                 CREATE TABLE IF NOT EXISTS usage_daily (
                     tenant_id INTEGER NOT NULL REFERENCES tenants(id),
@@ -1532,6 +1545,7 @@ class PlatformStore:
                     widget_description TEXT,
                     primary_color TEXT,
                     submitted_at TEXT,
+                    consent_at TEXT,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS skills (
@@ -1614,6 +1628,13 @@ class PlatformStore:
                 conn.execute(
                     "ALTER TABLE widget_settings ADD COLUMN position TEXT NOT NULL DEFAULT 'bottom-right'"
                 )
+            if "variant" not in widget_columns:
+                conn.execute(
+                    "ALTER TABLE widget_settings ADD COLUMN variant TEXT NOT NULL DEFAULT 'filled'"
+                )
+            signup_columns = {row[1] for row in conn.execute("PRAGMA table_info(signups)")}
+            if "consent_at" not in signup_columns:
+                conn.execute("ALTER TABLE signups ADD COLUMN consent_at TEXT")
             self._backfill_emails(conn)
             self._seed_parkinson_questions(conn)
             self._seed_parkinson_greeting(conn)
