@@ -400,6 +400,7 @@
       z-index: 0;
       pointer-events: none;
       will-change: transform;
+      overflow: hidden;
       /* Зеркало hero-неба по вертикали: тёмное у низа страницы, прозрачное кверху */
       background: linear-gradient(
         0deg,
@@ -412,6 +413,15 @@
         rgba(245, 148, 68, 0.05) 92%,
         rgba(255, 194, 128, 0) 100%
       );
+    }
+    .page-bottom-stars {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+      will-change: transform;
     }
     .page-bottom > section { position: relative; z-index: 1; }
     /* В зоне неба светлые абзацы, чтобы не сливались с сумерками */
@@ -664,7 +674,9 @@
 
     <!-- 7. Низ страницы: Пилотный проект → футер, зеркальное небо -->
     <div class="page-bottom">
-    <div class="page-bottom-sky" id="page-bottom-sky" aria-hidden="true"></div>
+    <div class="page-bottom-sky" id="page-bottom-sky" aria-hidden="true">
+      <div class="page-bottom-stars" id="page-bottom-stars" aria-hidden="true"></div>
+    </div>
     <section id="case">
       <div class="wrap case">
         <div>
@@ -909,7 +921,7 @@
       }
       const heroSky = document.getElementById('hero-sky')
       fillSky(heroSky, window.innerWidth < 640 ? 45 : 85, 0, 62)
-      fillSky(document.getElementById('page-bottom-sky'), window.innerWidth < 640 ? 28 : 55, 40, 100)
+      fillSky(document.getElementById('page-bottom-stars'), window.innerWidth < 640 ? 28 : 55, 45, 100)
 
       if (reduceMotion || !heroSky) return
       const bottomSky = document.getElementById('page-bottom-sky')
@@ -919,17 +931,22 @@
         // Контент движется со скоростью 1, небо — в 12 раз медленнее.
         heroSky.style.transform = 'translate3d(0, ' + (window.scrollY * 11 / 12).toFixed(1) + 'px, 0)'
         if (bottomSky && bottomWrap) {
-          // Нижнее небо: движение начинается, когда верхний край секции «Пилотный проект»
-          // входит в вьюпорт, и небо плавно опускается до самого низа страницы.
+          // Градиент: светлый край первым появляется в кадре и садится у низа.
           const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
           const wrapperTop = bottomWrap.getBoundingClientRect().top + window.scrollY
           const start = wrapperTop - window.innerHeight
           const span = Math.max(1, maxScroll - start)
           const progress = Math.min(1, Math.max(0, (window.scrollY - start) / span))
-          // Смещение всего на высоту вьюпорта: верхний (светлый) край неба первым
-          // появляется в кадре, затем небо проплывает вверх и садится у низа.
           const shift = -window.innerHeight * (1 - progress)
           bottomSky.style.transform = 'translate3d(0, ' + shift.toFixed(1) + 'px, 0)'
+          // Звёзды — внутри слоя градиента; их дополнительное смещение подобрано так,
+          // чтобы суммарно они двигались в 12 раз медленнее контента, как звёзды hero.
+          const starsLayer = document.getElementById('page-bottom-stars')
+          if (starsLayer) {
+            const fromBottom = Math.max(0, maxScroll - window.scrollY)
+            const starsShift = -((fromBottom * (11 / 12 - window.innerHeight / span)))
+            starsLayer.style.transform = 'translate3d(0, ' + starsShift.toFixed(1) + 'px, 0)'
+          }
         }
         ticking = false
       }
