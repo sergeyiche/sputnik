@@ -106,7 +106,7 @@
     .btn--big { padding: 15px 26px; font-size: 17px; }
     .btn:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-    .crumbs { font-size: 14px; color: var(--muted); margin: 0; padding: 20px 0 0; }
+    .crumbs { font-size: 14px; color: var(--muted); margin: 0 auto; padding: 20px 0 0; }
     .crumbs a { color: var(--accent-deep); text-decoration: none; }
     .crumbs a:hover { text-decoration: underline; }
 
@@ -167,6 +167,7 @@
     .footer-inner a { color: var(--accent-deep); }
     .footer-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
     .footer-links a { font-size: 14px; font-weight: 600; }
+    .footer-logo { height: 56px; width: auto; display: block; margin-bottom: 6px; }
 
     @media (max-width: 900px) {
       .grid--3 { grid-template-columns: 1fr; }
@@ -409,6 +410,7 @@
         <div class="cta-actions">
           <a class="btn btn--big" href="/#zayavka">Оставить заявку</a>
           <a class="btn btn--ghost btn--big" href="/nko/">Подробнее для НКО</a>
+          <button class="btn btn--ghost btn--big" type="button" id="ask">Спросить Спутника</button>
         </div>
         <p class="mail">Остались вопросы — напишите: <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
       </div>
@@ -418,7 +420,8 @@
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <div>
-        <p><strong>СПУТНИК</strong> — платформа ИИ-ассистентов для некоммерческих организаций.</p>
+        <img class="footer-logo" src="/sputnik-logo-horizontal.svg" width="214" height="112" alt="Спутник" />
+        <p>Платформа ИИ-ассистентов для некоммерческих организаций.</p>
         <p>Ассистент предоставляет справочную информацию и не заменяет консультацию специалиста.</p>
         <p>© 2026 ИИ-ассистент «Спутник» · <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
         <div class="footer-links">
@@ -433,5 +436,38 @@
       </div>
     </div>
   </footer>
+
+  <sputnik-widget></sputnik-widget>
+  <script>
+    ;(function () {
+      const apex = location.hostname.replace(/^www\./, '')
+      const origin = location.protocol + '//help.' + apex + (location.port ? ':' + location.port : '')
+      const css = document.createElement('link')
+      css.rel = 'stylesheet'
+      css.href = origin + '/widget/sputnik.css?v=20261201a'
+      document.head.appendChild(css)
+      const theme = document.createElement('link')
+      theme.rel = 'stylesheet'
+      theme.href = origin + '/v1/widget/theme.css'
+      document.head.appendChild(theme)
+      const script = document.createElement('script')
+      script.src = origin + '/widget/sputnik.js?v=20261201a'
+      document.body.appendChild(script)
+    })()
+
+    const METRIKA_ID = 114876514
+    const trackGoal = (name) => { try { if (METRIKA_ID && window.ym) window.ym(METRIKA_ID, 'reachGoal', name) } catch (_) { /* Метрика ещё не подключена */ } }
+
+    function openWidget() {
+      trackGoal('case_demo_click')
+      if (window.ParkinsonChatWidget && window.ParkinsonChatWidget.open) {
+        window.ParkinsonChatWidget.open()
+      } else {
+        window.__sputnikOpenRequested = true
+        window.dispatchEvent(new Event('sputnik-open'))
+      }
+    }
+    document.getElementById('ask').addEventListener('click', openWidget)
+  </script>
 </body>
 </html>
