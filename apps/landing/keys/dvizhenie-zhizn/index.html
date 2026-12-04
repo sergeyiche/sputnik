@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Кейс: ИИ-ассистент для фонда «Движение — жизнь» | Спутник</title>
+  <meta name="description" content="Кейс БФ «Движение — жизнь»: ИИ-ассистент на fondparkinson.ru отвечает людям с болезнью Паркинсона и их близким 24/7 по документам фонда, с источниками." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://spootnik.online/keys/dvizhenie-zhizn/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Спутник" />
+  <meta property="og:title" content="Кейс: ИИ-ассистент для фонда «Движение — жизнь»" />
+  <meta property="og:description" content="Как фонд «Движение — жизнь» внедрил ИИ-ассистента на fondparkinson.ru: ответы по документам фонда 24/7 для людей с болезнью Паркинсона и их близких." />
+  <meta property="og:url" content="https://spootnik.online/keys/dvizhenie-zhizn/" />
+  <meta property="og:locale" content="ru_RU" />
+  <meta property="og:image" content="https://spootnik.online/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Кейс: ИИ-ассистент для фонда «Движение — жизнь»" />
+  <meta name="twitter:description" content="Как фонд «Движение — жизнь» внедрил ИИ-ассистента на fondparkinson.ru: ответы по документам фонда 24/7 для людей с болезнью Паркинсона и их близких." />
+  <meta name="twitter:image" content="https://spootnik.online/og-image.jpg" />
+  <meta name="theme-color" content="#f57223" />
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <!-- Yandex.Metrika counter -->
+  <script type="text/javascript">
+    (function(m,e,t,r,i,k,a){
+        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+        m[i].l=1*new Date();
+        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+    })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=114876514', 'ym');
+
+    ym(114876514, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+  </script>
+  <noscript><div><img src="https://mc.yandex.ru/watch/114876514" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+  <!-- /Yandex.Metrika counter -->
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #2a241c;
+      --muted: #6b6258;
+      --paper: #fff7f0;
+      --card: #ffffff;
+      --line: #f0e3d2;
+      --accent: #f57223;
+      --accent-deep: #b8561a;
+      --accent-hover: #d8641f;
+      --accent-soft: #fef1e9;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      line-height: 1.55;
+    }
+    .wrap { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+    section { padding: 56px 0; }
+    h1, h2, h3 { line-height: 1.15; }
+    h1 { font-size: clamp(30px, 4.2vw, 48px); margin: 0 0 16px; max-width: 900px; }
+    h2 { font-size: clamp(24px, 3.4vw, 34px); margin: 0 0 12px; }
+    h3 { font-size: 20px; margin: 0 0 8px; }
+    .lead { font-size: 18px; color: var(--muted); margin: 0; max-width: 780px; }
+    .accent { color: var(--accent-deep); }
+    .eyebrow { margin: 0 0 12px; font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-deep); }
+
+    .site-header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(255, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .header-inner {
+      width: min(1100px, calc(100% - 32px)); margin: 0 auto;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 14px 0;
+    }
+    .logo {
+      display: inline-flex; align-items: center; gap: 8px;
+      text-decoration: none; color: var(--ink);
+      font-weight: 800; font-size: 20px; letter-spacing: 0.06em;
+    }
+    .logo .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .nav { display: flex; gap: 6px; align-items: center; }
+    .nav-link {
+      font: inherit; font-size: 15px; font-weight: 600; color: var(--ink);
+      text-decoration: none; border: 1.5px solid var(--line); border-radius: 999px;
+      padding: 8px 14px; transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .nav-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      font: inherit; font-weight: 600; background: var(--accent); color: #fff;
+      border: 0; border-radius: 999px; padding: 12px 20px;
+      text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn--ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--accent); }
+    .btn--ghost:hover { background: var(--accent-soft); }
+    .btn--big { padding: 15px 26px; font-size: 17px; }
+    .btn:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    .crumbs { font-size: 14px; color: var(--muted); margin: 0; padding: 20px 0 0; }
+    .crumbs a { color: var(--accent-deep); text-decoration: none; }
+    .crumbs a:hover { text-decoration: underline; }
+
+    .hero { padding: 28px 0 48px; background: linear-gradient(180deg, var(--paper), #fde8d5); border-bottom: 1px solid var(--line); }
+    .hero .lead { font-size: 20px; color: #57483c; }
+    .hero-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+    .chip { font-size: 13px; font-weight: 600; color: var(--accent-deep); background: var(--accent-soft); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
+
+    .quote-block {
+      border-left: 4px solid var(--accent); padding: 6px 0 6px 18px; margin: 24px 0 0;
+      font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 20px; color: var(--ink); max-width: 780px;
+    }
+    .quote-block footer { font-family: system-ui, sans-serif; font-style: normal; font-size: 14px; color: var(--muted); margin-top: 8px; }
+
+    .grid { display: grid; gap: 16px; margin: 28px 0 0; }
+    .grid--3 { grid-template-columns: repeat(3, 1fr); }
+    .grid--2 { grid-template-columns: repeat(2, 1fr); }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 18px; padding: 22px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card:hover { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 4px 16px rgba(245, 114, 35, 0.14); }
+    .card p { margin: 0; color: var(--muted); }
+    .card .num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent-deep); font-weight: 700; margin-bottom: 10px;
+    }
+
+    .qa { border-left: 4px solid var(--accent); }
+    .qa .q { color: var(--ink); font-weight: 600; margin: 0 0 6px; }
+    .qa .a { color: var(--muted); margin: 0; }
+
+    .result-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 28px 0 0; }
+    .result { text-align: center; }
+    .result .value { font-size: 40px; font-weight: 800; color: var(--accent-deep); margin: 0; }
+    .result p { margin: 6px 0 0; color: var(--muted); }
+
+    .checklist { margin: 20px 0 0; padding: 0; list-style: none; }
+    .checklist li { position: relative; padding-left: 28px; margin: 10px 0; color: var(--muted); }
+    .checklist li::before { content: "✓"; position: absolute; left: 4px; top: 0; color: var(--accent-deep); font-weight: 800; }
+
+    .note { background: var(--accent-soft); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; margin-top: 24px; }
+    .note p { margin: 0; color: var(--muted); font-size: 15px; }
+
+    .cta { background: linear-gradient(135deg, #fff3e4, #fde8d5); border-top: 1px solid var(--line); text-align: center; }
+    .cta .lead { margin: 0 auto 24px; }
+    .cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .cta .mail { margin-top: 18px; font-size: 15px; color: var(--muted); }
+    .cta .mail a { color: var(--accent-deep); font-weight: 600; }
+
+    .site-footer { border-top: 1px solid var(--line); background: #f9e8d4; padding: 32px 0 40px; }
+    .footer-inner { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+    .footer-inner p { margin: 8px 0 0; font-size: 14px; color: var(--muted); max-width: 640px; }
+    .footer-inner a { color: var(--accent-deep); }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+    .footer-links a { font-size: 14px; font-weight: 600; }
+
+    @media (max-width: 900px) {
+      .grid--3 { grid-template-columns: 1fr; }
+      .grid--2 { grid-template-columns: 1fr; }
+      .result-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      section { padding: 40px 0; }
+      .nav { display: none; }
+      .header-inner .btn { padding: 10px 16px; font-size: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "@id": "https://spootnik.online/keys/dvizhenie-zhizn/#article",
+        "headline": "Как фонд «Движение — жизнь» получил ИИ-ассистента для людей с болезнью Паркинсона",
+        "description": "Кейс БФ «Движение — жизнь»: ИИ-ассистент на fondparkinson.ru отвечает людям с болезнью Паркинсона и их близким 24/7 по документам фонда — с источниками и без медицинских советов.",
+        "image": "https://spootnik.online/og-image.jpg",
+        "datePublished": "2026-12-04",
+        "dateModified": "2026-12-04",
+        "inLanguage": "ru-RU",
+        "author": { "@id": "https://spootnik.online/#organization" },
+        "publisher": { "@id": "https://spootnik.online/#organization" },
+        "mainEntityOfPage": { "@id": "https://spootnik.online/keys/dvizhenie-zhizn/#webpage" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Главная", "item": "https://spootnik.online/" },
+          { "@type": "ListItem", "position": 2, "name": "Кейс «Движение — жизнь»", "item": "https://spootnik.online/keys/dvizhenie-zhizn/" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Сколько времени заняло внедрение ассистента у фонда?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Запуск занял несколько дней: загрузка документов фонда в базу знаний, настройка промпта и тона, установка виджета на сайт одной строкой кода. Большая часть времени ушла на подготовку и вычитку материалов фонда." }
+          },
+          {
+            "@type": "Question",
+            "name": "Что потребовалось от фонда для запуска?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Документы фонда — устав, программы помощи, памятки и ответы на частые вопросы, — а также решение о тоне и границах ответственности ассистента. ИТ-специалисты и разработка не потребовались." }
+          },
+          {
+            "@type": "Question",
+            "name": "Можно ли сделать так же для нашей организации?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Да. Подключение занимает минуты: заявка на лэндинге платформы, затем настройка базы знаний и виджета в кабинете. Первый месяц бесплатно, для некоммерческих организаций доступен тариф Pro bono." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="/" aria-label="Спутник — на главную"><span class="dot"></span>СПУТНИК</a>
+      <nav class="nav" aria-label="Навигация">
+        <a class="nav-link" href="/">Главная</a>
+        <a class="nav-link" href="/nko/">Для НКО</a>
+        <a class="nav-link" href="/#pricing">Цены</a>
+        <a class="nav-link" href="/#faq">Вопросы</a>
+        <a class="btn" href="/#zayavka">Оставить заявку</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <p class="crumbs wrap"><a href="/">Главная</a> / Кейс «Движение — жизнь»</p>
+
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Кейс</p>
+        <h1>Как фонд «Движение — жизнь» получил ИИ-ассистента для людей с болезнью Паркинсона</h1>
+        <p class="lead">Первый пилот платформы: ассистент на сайте фонда отвечает пациентам и их близким круглосуточно — по документам фонда, с источниками и без медицинских советов.</p>
+        <div class="hero-meta">
+          <span class="chip">БФ «Движение — жизнь»</span>
+          <span class="chip">Болезнь Паркинсона</span>
+          <span class="chip">Сайт: fondparkinson.ru</span>
+          <span class="chip">Запуск: 2026</span>
+        </div>
+        <blockquote class="quote-block">
+          «Мы помогаем людям принимать заболевание и жить полной жизнью — а организациям даём инструмент, который делает поддержку доступной круглосуточно».
+          <footer>Пилот — БФ «Движение — жизнь»</footer>
+        </blockquote>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Контекст</p>
+        <h2>О фонде и его аудитории</h2>
+        <p class="lead">Благотворительный фонд «Движение — жизнь» помогает людям с болезнью Паркинсона и их близким: разобраться в диагнозе, найти врача, получить поддержку и сохранить качество жизни.</p>
+        <div class="grid grid--3">
+          <div class="card">
+            <h3>Пациенты</h3>
+            <p>Люди с диагнозом, которые ищут понятную информацию о заболевании, лечении и повседневной жизни с ним.</p>
+          </div>
+          <div class="card">
+            <h3>Близкие и ухаживающие</h3>
+            <p>Семьи, которые ухаживают за человеком с болезнью Паркинсона и ищут практические ответы и поддержку.</p>
+          </div>
+          <div class="card">
+            <h3>Тревога в любой час</h3>
+            <p>Вопросы приходят вечером, ночью и в выходные — когда координатор не на связи, а ответ нужен сейчас.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Задача</p>
+        <h2>Что нужно было решить</h2>
+        <ul class="checklist">
+          <li><strong>Разгрузить команду</strong> от однотипных вопросов: «как получить помощь», «какие документы нужны», «работаете ли вы в моём городе».</li>
+          <li><strong>Отвечать круглосуточно</strong> — в моменты тревоги человек не должен ждать до утра.</li>
+          <li><strong>Не выдумывать факты</strong>: в медицинской теме универсальный чат-бот недопустим, ответы должны опираться на документы фонда.</li>
+          <li><strong>Сохранить голос фонда</strong> — спокойный, уважительный тон без пафоса и жалости, с явными границами ответственности.</li>
+        </ul>
+        <div class="note">
+          <p><strong>Важно:</strong> ассистент — помощник, а не врач. Он не ставит диагнозы, не назначает лечение и в острых ситуациях направляет к экстренной помощи (103, 112).</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Решение</p>
+        <h2>Ассистент на сайте фонда</h2>
+        <p class="lead">Спутник установлен на fondparkinson.ru и отвечает посетителям по базе знаний фонда — его программам, памяткам и ответам на частые вопросы. Виджет встроен одной строкой кода и не требует изменений в инфраструктуре сайта.</p>
+        <div class="grid grid--2">
+          <div class="card">
+            <h3>База знаний из документов фонда</h3>
+            <p>В основу легли материалы фонда: программы помощи, памятки, ответы на частые вопросы. Ассистент отвечает по ним и показывает номера источников — каждое утверждение можно проверить.</p>
+          </div>
+          <div class="card">
+            <h3>Тон и ценности фонда</h3>
+            <p>Промпт настроен под миссию фонда: спокойный, тёплый тон; «диагноз — не конец пути»; поддержка сообщества. Ассистент продолжает бренд фонда, а не звучит «из коробки».</p>
+          </div>
+          <div class="card">
+            <h3>Навыки под темы фонда</h3>
+            <p>Правила поведения для важных сценариев: подбор специалиста, правовые и социальные вопросы, передача контакта человеку — без кода, в кабинете.</p>
+          </div>
+          <div class="card">
+            <h3>Честность при отсутствии ответа</h3>
+            <p>Если в базе знаний нет сведений, ассистент прямо говорит об этом и направляет к специалисту, а не выдумывает факт.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">На практике</p>
+        <h2>Как это выглядит для посетителя</h2>
+        <div class="grid grid--2">
+          <div class="card qa">
+            <p class="q">«Как получить помощь от фонда?»</p>
+            <p class="a">Ассистент находит в программах фонда порядок обращения и отвечает по шагам, показывая источник.</p>
+          </div>
+          <div class="card qa">
+            <p class="q">«Какие документы нужны?»</p>
+            <p class="a">Список документов — из памяток фонда, без догадок и «примерных» ответов.</p>
+          </div>
+          <div class="card qa">
+            <p class="q">«Где найти врача в моём городе?»</p>
+            <p class="a">Ассистент подсказывает, как действовать по материалам фонда, и предлагает передать контакт специалисту.</p>
+          </div>
+          <div class="card qa">
+            <p class="q">«Это опасно? Что делать сейчас?»</p>
+            <p class="a">В острой ситуации ассистент не консультирует по существу, а сразу направляет к экстренной помощи (103, 112) или близким.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Результаты</p>
+        <h2>Что получилось</h2>
+        <div class="result-grid">
+          <div class="result card">
+            <p class="value">24/7</p>
+            <p>ассистент доступен пациентам и близким — ночью, в выходные и праздники.</p>
+          </div>
+          <div class="result card">
+            <p class="value">1 строка</p>
+            <p>кода — так виджет появился на сайте фонда, без разработки и интеграций.</p>
+          </div>
+          <div class="result card">
+            <p class="value">100%</p>
+            <p>ответов — по документам фонда, с номерами источников и без медицинских советов.</p>
+          </div>
+        </div>
+        <p class="lead" style="margin-top: 20px;">Сейчас фонд и платформа вместе собирают обратную связь от пациентов и их близких. Конкретные цифры — количество диалогов, сэкономленные часы команды — появятся здесь по мере накопления и будут опубликованы.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Вопросы и ответы</p>
+        <h2>Частые вопросы о кейсе</h2>
+        <div class="grid grid--2">
+          <div class="card">
+            <h3>Сколько времени заняло внедрение?</h3>
+            <p>Несколько дней: загрузка документов фонда в базу знаний, настройка промпта и тона, установка виджета на сайт одной строкой кода. Большая часть времени ушла на подготовку и вычитку материалов фонда.</p>
+          </div>
+          <div class="card">
+            <h3>Что потребовалось от фонда?</h3>
+            <p>Документы фонда — устав, программы помощи, памятки и ответы на частые вопросы, — а также решение о тоне и границах ответственности ассистента. ИТ-специалисты и разработка не потребовались.</p>
+          </div>
+          <div class="card">
+            <h3>Можно ли сделать так же для нашей организации?</h3>
+            <p>Да. Подключение занимает минуты: заявка на лэндинге платформы, затем настройка базы знаний и виджета в кабинете. Первый месяц бесплатно, для некоммерческих организаций доступен тариф Pro bono.</p>
+          </div>
+          <div class="card">
+            <h3>Где посмотреть работу ассистента?</h3>
+            <p>На сайте фонда <a href="https://fondparkinson.ru" target="_blank" rel="noopener noreferrer" class="accent">fondparkinson.ru</a> — виджет в правом нижнем углу. Живое демо платформы — на <a href="/#demo" class="accent">главной странице Спутника</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="wrap">
+        <h2>Хотите такой же ассистент для своей организации?</h2>
+        <p class="lead">Заявка ни к чему не обязывает: первый месяц бесплатно, настройку поможем пройти.</p>
+        <div class="cta-actions">
+          <a class="btn btn--big" href="/#zayavka">Оставить заявку</a>
+          <a class="btn btn--ghost btn--big" href="/nko/">Подробнее для НКО</a>
+        </div>
+        <p class="mail">Остались вопросы — напишите: <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <p><strong>СПУТНИК</strong> — платформа ИИ-ассистентов для некоммерческих организаций.</p>
+        <p>Ассистент предоставляет справочную информацию и не заменяет консультацию специалиста.</p>
+        <p>© 2026 ИИ-ассистент «Спутник» · <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
+        <div class="footer-links">
+          <a href="/">Главная</a>
+          <a href="/nko/">Для НКО</a>
+          <a href="/#pricing">Тарифы</a>
+          <a href="/#faq">Вопросы</a>
+        </div>
+      </div>
+      <div>
+        <p><a class="btn btn--ghost" href="/#zayavka">Подключить организацию</a></p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
