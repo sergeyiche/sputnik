@@ -124,6 +124,8 @@
     .grid { display: grid; gap: 16px; margin: 28px 0 0; }
     .grid--3 { grid-template-columns: repeat(3, 1fr); }
     .grid--2 { grid-template-columns: repeat(2, 1fr); }
+    .fund { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+    .fund-logo { height: 104px; width: auto; max-width: 100%; display: block; }
     .card {
       background: var(--card); border: 1px solid var(--line);
       border-radius: 18px; padding: 22px;
@@ -265,7 +267,10 @@
       <div class="wrap">
         <p class="eyebrow">Контекст</p>
         <h2>О фонде и его аудитории</h2>
-        <p class="lead">Благотворительный фонд «Движение — жизнь» помогает людям с болезнью Паркинсона и их близким: разобраться в диагнозе, найти врача, получить поддержку и сохранить качество жизни.</p>
+        <div class="fund">
+          <img class="fund-logo" src="./dvizhenie-zhizn-logo.webp" width="600" height="219" alt="Логотип благотворительного фонда «Движение — жизнь»" decoding="async" />
+          <p class="lead">Благотворительный фонд «Движение — жизнь» помогает людям с болезнью Паркинсона и их близким: разобраться в диагнозе, найти врача, получить поддержку и сохранить качество жизни.</p>
+        </div>
         <div class="grid grid--3">
           <div class="card">
             <h3>Пациенты</h3>
