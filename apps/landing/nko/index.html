@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ИИ-ассистент для НКО: ответы 24/7 по документам | Спутник</title>
+  <meta name="description" content="Спутник — ИИ-ассистент для НКО: отвечает благополучателям 24/7 по вашим документам, показывает источники, честно говорит «не знаю». Первый месяц бесплатно." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://spootnik.online/nko/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Спутник" />
+  <meta property="og:title" content="ИИ-ассистент для НКО: ответы 24/7 по документам" />
+  <meta property="og:description" content="Спутник берёт первичные обращения на себя: отвечает благополучателям по вашим документам и программам помощи, показывает источники и честно говорит, когда ответа нет." />
+  <meta property="og:url" content="https://spootnik.online/nko/" />
+  <meta property="og:locale" content="ru_RU" />
+  <meta property="og:image" content="https://spootnik.online/og-image.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ИИ-ассистент для НКО: ответы 24/7 по документам" />
+  <meta name="twitter:description" content="Спутник берёт первичные обращения на себя: отвечает благополучателям по вашим документам, показывает источники, честно говорит «не знаю». Первый месяц бесплатно." />
+  <meta name="twitter:image" content="https://spootnik.online/og-image.jpg" />
+  <meta name="theme-color" content="#f57223" />
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <!-- Yandex.Metrika counter -->
+  <script type="text/javascript">
+    (function(m,e,t,r,i,k,a){
+        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+        m[i].l=1*new Date();
+        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+    })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=114876514', 'ym');
+
+    ym(114876514, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+  </script>
+  <noscript><div><img src="https://mc.yandex.ru/watch/114876514" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+  <!-- /Yandex.Metrika counter -->
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #2a241c;
+      --muted: #6b6258;
+      --paper: #fff7f0;
+      --card: #ffffff;
+      --line: #f0e3d2;
+      --accent: #f57223;
+      --accent-deep: #b8561a;
+      --accent-hover: #d8641f;
+      --accent-soft: #fef1e9;
+      --ok: #2e6b2e;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      line-height: 1.55;
+    }
+    .wrap { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+    section { padding: 64px 0; }
+    h1, h2, h3 { line-height: 1.15; }
+    h1 { font-size: clamp(32px, 4.6vw, 52px); margin: 0 0 18px; max-width: 900px; }
+    h2 { font-size: clamp(26px, 3.6vw, 38px); margin: 0 0 12px; }
+    h3 { font-size: 20px; margin: 0 0 8px; }
+    .lead { font-size: 18px; color: var(--muted); margin: 0; max-width: 780px; }
+    .accent { color: var(--accent-deep); }
+    .eyebrow { margin: 0 0 12px; font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-deep); }
+
+    /* ---------- шапка ---------- */
+    .site-header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(255, 247, 240, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .header-inner {
+      width: min(1100px, calc(100% - 32px)); margin: 0 auto;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 14px 0;
+    }
+    .logo {
+      display: inline-flex; align-items: center; gap: 8px;
+      text-decoration: none; color: var(--ink);
+      font-weight: 800; font-size: 20px; letter-spacing: 0.06em;
+    }
+    .logo .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .nav { display: flex; gap: 6px; align-items: center; }
+    .nav-link {
+      font: inherit; font-size: 15px; font-weight: 600; color: var(--ink);
+      text-decoration: none; border: 1.5px solid var(--line); border-radius: 999px;
+      padding: 8px 14px; transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .nav-link:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .nav-link--current { border-color: var(--accent); background: var(--accent-soft); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      font: inherit; font-weight: 600; background: var(--accent); color: #fff;
+      border: 0; border-radius: 999px; padding: 12px 20px;
+      text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn--ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--accent); }
+    .btn--ghost:hover { background: var(--accent-soft); }
+    .btn--big { padding: 15px 26px; font-size: 17px; }
+    .btn:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    /* ---------- hero ---------- */
+    .hero {
+      background:
+        radial-gradient(ellipse 800px 420px at 85% -10%, rgba(245, 114, 35, 0.16), transparent 65%),
+        linear-gradient(180deg, var(--paper), #fde8d5);
+      border-bottom: 1px solid var(--line);
+      padding: 72px 0 64px;
+    }
+    .hero .lead { font-size: 20px; color: #57483c; }
+    .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 18px; }
+    .hero-note { font-size: 14px; color: var(--muted); margin: 0; }
+    .hero-note a { color: var(--accent-deep); font-weight: 600; }
+
+    /* ---------- сетки ---------- */
+    .grid { display: grid; gap: 16px; margin: 28px 0 0; }
+    .grid--3 { grid-template-columns: repeat(3, 1fr); }
+    .grid--2 { grid-template-columns: repeat(2, 1fr); }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 18px; padding: 22px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card:hover { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 4px 16px rgba(245, 114, 35, 0.14); }
+    .card p { margin: 0; color: var(--muted); }
+    .card .num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent-deep); font-weight: 700; margin-bottom: 10px;
+    }
+    .card .tag {
+      display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+      text-transform: uppercase; color: var(--accent-deep); background: var(--accent-soft);
+      border-radius: 999px; padding: 3px 10px; margin-bottom: 8px;
+    }
+
+    /* ---------- сценарии ---------- */
+    .scenario { border-left: 4px solid var(--accent); }
+    .scenario .q { color: var(--ink); font-weight: 600; margin: 0 0 6px; }
+    .scenario .a { color: var(--muted); margin: 0; }
+
+    /* ---------- кейс ---------- */
+    .case {
+      background: linear-gradient(180deg, #fff, #fff3e4);
+      border: 1px solid var(--line); border-radius: 22px;
+      padding: 32px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; align-items: center;
+    }
+    .case p { margin: 0 0 10px; color: var(--muted); }
+    .case .quote {
+      font-family: Georgia, "Times New Roman", serif; font-size: 20px; font-style: italic;
+      color: var(--ink); margin: 0 0 12px;
+    }
+    .case .stat { text-align: center; }
+    .case .stat .value { font-size: 44px; font-weight: 800; color: var(--accent-deep); margin: 0; }
+    .case .stat p { margin: 4px 0 0; }
+
+    /* ---------- тарифы ---------- */
+    .price { text-align: center; display: flex; flex-direction: column; align-items: center; }
+    .price h3 { min-height: 52px; margin: 0; display: flex; align-items: flex-end; }
+    .price .amount { font-size: 38px; font-weight: 800; margin: 6px 0 0; color: var(--ink); }
+    .price .amount small { font-size: 16px; font-weight: 600; color: var(--muted); }
+    .price .term { color: var(--muted); margin: 2px 0 0; }
+
+    /* ---------- FAQ ---------- */
+    .faq details {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 14px; padding: 16px 20px; margin-top: 10px;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .faq details:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .faq summary {
+      cursor: pointer; font-weight: 600; list-style: none;
+      display: flex; justify-content: space-between; gap: 12px; align-items: center;
+    }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after { content: "+"; font-size: 22px; color: var(--accent-deep); flex-shrink: 0; }
+    .faq details[open] summary::after { content: "–"; }
+    .faq details p { margin: 12px 0 0; color: var(--muted); }
+
+    /* ---------- CTA ---------- */
+    .cta {
+      background: linear-gradient(135deg, #fff3e4, #fde8d5);
+      border-top: 1px solid var(--line); text-align: center;
+    }
+    .cta .lead { margin: 0 auto 24px; }
+    .cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .cta .mail { margin-top: 18px; font-size: 15px; color: var(--muted); }
+    .cta .mail a { color: var(--accent-deep); font-weight: 600; }
+
+    /* ---------- футер ---------- */
+    .site-footer {
+      border-top: 1px solid var(--line); background: #f9e8d4;
+      padding: 32px 0 40px;
+    }
+    .footer-inner { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+    .footer-inner p { margin: 8px 0 0; font-size: 14px; color: var(--muted); max-width: 640px; }
+    .footer-inner a { color: var(--accent-deep); }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; }
+    .footer-links a { font-size: 14px; font-weight: 600; }
+
+    /* ---------- адаптив ---------- */
+    @media (max-width: 900px) {
+      .grid--3 { grid-template-columns: 1fr; }
+      .grid--2 { grid-template-columns: 1fr; }
+      .case { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      section { padding: 44px 0; }
+      .nav { display: none; }
+      .hero { padding: 48px 0 44px; }
+      .hero-actions .btn { width: 100%; }
+      .header-inner .btn { padding: 10px 16px; font-size: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": "https://spootnik.online/nko/#webpage",
+        "url": "https://spootnik.online/nko/",
+        "name": "ИИ-ассистент для НКО: ответы 24/7 по документам",
+        "description": "Спутник — ИИ-ассистент для некоммерческих организаций: отвечает благополучателям по документам организации, показывает источники и честно говорит, когда ответа нет.",
+        "inLanguage": "ru-RU",
+        "isPartOf": { "@id": "https://spootnik.online/#website" },
+        "publisher": { "@id": "https://spootnik.online/#organization" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Главная", "item": "https://spootnik.online/" },
+          { "@type": "ListItem", "position": 2, "name": "ИИ-ассистент для НКО", "item": "https://spootnik.online/nko/" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Чем Спутник отличается от обычного чат-бота?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Обычный чат-бот отвечает по заранее заданным сценариям или «из головы» языковой модели. Спутник ищет ответ в документах вашей организации и строит его только на них, с номерами источников. Если в базе знаний нет ответа, ассистент честно скажет об этом и направит к специалисту, а не выдумает факт." }
+          },
+          {
+            "@type": "Question",
+            "name": "Нужен ли ИТ-специалист для подключения?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Нет. Документы загружаются в кабинете организации, импорт запускается одной кнопкой, виджет ставится на сайт одной строкой кода. Внешний вид, тон и тексты меняются в кабинете без программистов." }
+          },
+          {
+            "@type": "Question",
+            "name": "Сколько стоит ИИ-ассистент для НКО?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Первый месяц — полностью бесплатно: тестируйте на своих документах. Далее — тариф «Стандартный», 16 000 ₽ в месяц. Для некоммерческих организаций доступен тариф Pro bono — условно бесплатный при информационном партнёрстве. Демо-виджет на лэндинге платформы бесплатный всегда." }
+          },
+          {
+            "@type": "Question",
+            "name": "Что с безопасностью данных благополучателей?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Каждая организация работает в изолированном пространстве: своя база знаний, свой промпт, свои диалоги. Данные разных организаций не пересекаются. Платформа использует российскую модель GigaChat, работающую в правовом поле РФ; возможен запуск в закрытом контуре." }
+          },
+          {
+            "@type": "Question",
+            "name": "Что будет, если в базе знаний нет ответа?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Ассистент честно скажет, что ответа нет, и направит к специалисту организации. При необходимости он может поискать релевантную информацию в сети — в зависимости от настроек организации." }
+          },
+          {
+            "@type": "Question",
+            "name": "Подходит ли Спутник для медицинских и паллиативных тем?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Да. Ассистент работает как помощник, а не врач: даёт справочную информацию по материалам организации, не ставит диагнозы и не назначает лечение, а в острых ситуациях направляет к экстренной помощи. Оговорка «не заменяет консультацию специалиста» сохраняется на всех страницах." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="/" aria-label="Спутник — на главную"><span class="dot"></span>СПУТНИК</a>
+      <nav class="nav" aria-label="Навигация">
+        <a class="nav-link" href="/">Главная</a>
+        <a class="nav-link nav-link--current" href="/nko/" aria-current="page">Для НКО</a>
+        <a class="nav-link" href="/#pricing">Цены</a>
+        <a class="nav-link" href="/#faq">Вопросы</a>
+        <a class="btn" href="/#zayavka">Оставить заявку</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow">Для некоммерческих организаций</p>
+        <h1>ИИ-ассистент для НКО, который отвечает благополучателям <span class="accent">круглосуточно</span></h1>
+        <p class="lead">Спутник берёт на себя первичные обращения на сайте вашей организации: отвечает по вашим документам и программам помощи, показывает источники каждого факта и честно говорит, когда ответа нет. Без ИТ-отдела и без месяцев внедрения.</p>
+        <div class="hero-actions">
+          <a class="btn btn--big" href="/#zayavka">Оставить заявку</a>
+          <button class="btn btn--ghost btn--big" type="button" id="ask">Задать вопрос ассистенту</button>
+        </div>
+        <p class="hero-note">Пилот — БФ «Движение — жизнь» · <a href="https://fondparkinson.ru" target="_blank" rel="noopener noreferrer">fondparkinson.ru</a> · Первый месяц бесплатно</p>
+      </div>
+    </section>
+
+    <!-- Почему -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Почему это важно</p>
+        <h2>Первичные обращения — это ежедневная нагрузка на команду</h2>
+        <p class="lead">Координаторы и волонтёры отвечают на одни и те же вопросы, пока могли бы заниматься живой работой с людьми.</p>
+        <div class="grid grid--3">
+          <div class="card">
+            <h3>Однотипные вопросы съедают время</h3>
+            <p>«Как получить помощь?», «Какие документы нужны?», «Работаете ли вы в нашем городе?» — на эти вопросы уходят часы, хотя ответы уже есть в ваших документах.</p>
+          </div>
+          <div class="card">
+            <h3>Люди приходят ночью и в выходные</h3>
+            <p>В моменты тревоги ответ нужен сразу, а координатор не на связи. Человек остаётся один на один с проблемой до утра.</p>
+          </div>
+          <div class="card">
+            <h3>Готовые чат-боты не подходят</h3>
+            <p>Универсальные боты выдумывают факты, а в медицине и социальной помощи это недопустимо. Нужны ответы по проверенным документам организации.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Как работает -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Как это работает</p>
+        <h2>Три шага — и ассистент на вашем сайте</h2>
+        <div class="grid grid--3">
+          <div class="card">
+            <span class="num">1</span>
+            <h3>Заявка</h3>
+            <p>Название организации, телефон и почта. На почту придёт ссылка, по ней вы выберете адрес поддомена и настроите виджет.</p>
+          </div>
+          <div class="card">
+            <span class="num">2</span>
+            <h3>База знаний</h3>
+            <p>Загрузите программы, памятки и ответы на частые вопросы в кабинете и нажмите «Импорт». Хотя бы один документ — обязательное условие включения виджета.</p>
+          </div>
+          <div class="card">
+            <span class="num">3</span>
+            <h3>Код на сайт</h3>
+            <p>Вставьте фрагмент на страницы сайта — одна строка кода. Ассистент появится там, где посетителям удобно задать вопрос.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Сценарии -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Сценарии</p>
+        <h2>Для каких организаций и тем подходит</h2>
+        <div class="grid grid--2">
+          <div class="card scenario">
+            <p class="q">Медицина и паллиативная помощь</p>
+            <p class="a">«Как получить помощь», «какие документы нужны», «куда обратиться» — ассистент отвечает по материалам организации и в сложных случаях направляет к специалисту.</p>
+          </div>
+          <div class="card scenario">
+            <p class="q">Онкология и гематология</p>
+            <p class="a">Вопросы о программах, обследованиях и поддержке — по вашим документам, без медицинских советов и выдуманных фактов.</p>
+          </div>
+          <div class="card scenario">
+            <p class="q">Редкие заболевания</p>
+            <p class="a">Диагностика, маршрутизация, льготы — сложные темы, о которых человек ищет информацию в одиночку и часто ночью.</p>
+          </div>
+          <div class="card scenario">
+            <p class="q">Психологическая и социальная помощь</p>
+            <p class="a">Контакты служб, группы поддержки, порядок обращения — спокойные и понятные ответы в любое время.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Особенности -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Возможности</p>
+        <h2>Что важно для НКО</h2>
+        <div class="grid grid--3">
+          <div class="card">
+            <h3>Ответы по вашим документам</h3>
+            <p>Ассистент ищет ответ в базе знаний организации и показывает номера источников — каждое утверждение можно проверить.</p>
+          </div>
+          <div class="card">
+            <h3>Честность вместо выдумок</h3>
+            <p>Если ответа нет — ассистент прямо говорит об этом и направляет к человеку. В медицине и социальной помощи это принципиально.</p>
+          </div>
+          <div class="card">
+            <h3>Изоляция данных и GigaChat</h3>
+            <p>У организации отдельное пространство: своя база, свой промпт, свои диалоги. Российская модель GigaChat работает в правовом поле РФ.</p>
+          </div>
+          <div class="card">
+            <h3>Голос вашей организации</h3>
+            <p>Тон, ценности и границы ответственности настраиваются в кабинете — ассистент продолжает бренд, а не звучит «из коробки».</p>
+          </div>
+          <div class="card">
+            <h3>Без ИТ-специалиста</h3>
+            <p>Загрузка документов, импорт, настройка виджета — в понятном веб-кабинете. Программист не нужен.</p>
+          </div>
+          <div class="card">
+            <h3>Прозрачные условия</h3>
+            <p>Первый месяц бесплатно, далее 16 000 ₽ в месяц. Для НКО есть Pro bono — информационное партнёрство.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Кейс -->
+    <section>
+      <div class="wrap case">
+        <div>
+          <p class="eyebrow">Пилотный проект</p>
+          <h2>БФ «Движение — жизнь»</h2>
+          <p class="quote">Спутник работает на сайте фонда как тёплый навигатор для людей с болезнью Паркинсона и их близких: помогает разобраться в диагнозе, найти врача и узнать о программах фонда.</p>
+          <p>Фонд полностью открыл свой кейс для рассказа. Сейчас мы вместе собираем обратную связь от пациентов и их близких — цифры и истории появятся по мере накопления.</p>
+          <p><a class="btn btn--ghost" href="https://fondparkinson.ru" target="_blank" rel="noopener noreferrer">Сайт фонда →</a></p>
+        </div>
+        <div class="stat card">
+          <p class="value">24/7</p>
+          <p>ассистент отвечает пациентам и близким фонда — ночью, в выходные и праздники.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Тарифы -->
+    <section>
+      <div class="wrap">
+        <p class="eyebrow">Условия</p>
+        <h2>Сколько стоит</h2>
+        <div class="grid grid--3">
+          <div class="card price">
+            <h3>Тестовый период</h3>
+            <p class="amount">0 ₽</p>
+            <p class="term">первый месяц</p>
+          </div>
+          <div class="card price">
+            <h3>Pro bono</h3>
+            <p class="amount">1 ₽</p>
+            <p class="term">информационное партнёрство</p>
+          </div>
+          <div class="card price">
+            <h3>Стандартный</h3>
+            <p class="amount">16 000 ₽ <small>/ мес</small></p>
+            <p class="term">после тестового периода</p>
+          </div>
+        </div>
+        <p class="lead" style="margin-top: 20px;">Подробное сравнение тарифов — на <a href="/#pricing" class="accent">странице платформы</a>.</p>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="faq">
+      <div class="wrap" style="max-width: 820px;">
+        <p class="eyebrow">Вопросы и ответы</p>
+        <h2>Частые вопросы</h2>
+        <details>
+          <summary>Чем Спутник отличается от обычного чат-бота?</summary>
+          <p>Обычный чат-бот отвечает по заранее заданным сценариям или «из головы» языковой модели. Спутник ищет ответ в документах вашей организации и строит его только на них, с номерами источников. Если в базе знаний нет ответа, ассистент честно скажет об этом и направит к специалисту, а не выдумает факт.</p>
+        </details>
+        <details>
+          <summary>Нужен ли ИТ-специалист для подключения?</summary>
+          <p>Нет. Документы загружаются в кабинете организации, импорт запускается одной кнопкой, виджет ставится на сайт одной строкой кода. Внешний вид, тон и тексты меняются в кабинете без программистов.</p>
+        </details>
+        <details>
+          <summary>Сколько стоит ИИ-ассистент для НКО?</summary>
+          <p>Первый месяц — полностью бесплатно: тестируйте на своих документах. Далее — тариф «Стандартный», 16 000 ₽ в месяц. Для некоммерческих организаций доступен тариф Pro bono — условно бесплатный при информационном партнёрстве. Демо-виджет на лэндинге платформы бесплатный всегда.</p>
+        </details>
+        <details>
+          <summary>Что с безопасностью данных благополучателей?</summary>
+          <p>Каждая организация работает в изолированном пространстве: своя база знаний, свой промпт, свои диалоги. Данные разных организаций не пересекаются. Платформа использует российскую модель GigaChat, работающую в правовом поле РФ; возможен запуск в закрытом контуре.</p>
+        </details>
+        <details>
+          <summary>Что будет, если в базе знаний нет ответа?</summary>
+          <p>Ассистент честно скажет, что ответа нет, и направит к специалисту организации. При необходимости он может поискать релевантную информацию в сети — в зависимости от настроек организации.</p>
+        </details>
+        <details>
+          <summary>Подходит ли Спутник для медицинских и паллиативных тем?</summary>
+          <p>Да. Ассистент работает как помощник, а не врач: даёт справочную информацию по материалам организации, не ставит диагнозы и не назначает лечение, а в острых ситуациях направляет к экстренной помощи. Оговорка «не заменяет консультацию специалиста» сохраняется на всех страницах.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="cta">
+      <div class="wrap">
+        <h2>Подключите свою организацию</h2>
+        <p class="lead">Заявка ни к чему не обязывает: первый месяц бесплатно, настройку поможем пройти.</p>
+        <div class="cta-actions">
+          <a class="btn btn--big" href="/#zayavka">Оставить заявку</a>
+          <button class="btn btn--ghost btn--big" type="button" id="ask-cta">Спросить Спутника</button>
+        </div>
+        <p class="mail">Остались вопросы — напишите: <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <p><strong>СПУТНИК</strong> — платформа ИИ-ассистентов для некоммерческих организаций.</p>
+        <p>Ассистент предоставляет справочную информацию и не заменяет консультацию специалиста.</p>
+        <p>© 2026 ИИ-ассистент «Спутник» · <a href="mailto:privet@spootnik.online">privet@spootnik.online</a></p>
+        <div class="footer-links">
+          <a href="/">Главная</a>
+          <a href="/#pricing">Тарифы</a>
+          <a href="/#faq">Вопросы</a>
+          <a href="/nko/">Для НКО</a>
+        </div>
+      </div>
+      <div>
+        <p><a class="btn btn--ghost" href="/#zayavka">Подключить организацию</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <sputnik-widget></sputnik-widget>
+  <script>
+    ;(function () {
+      const apex = location.hostname.replace(/^www\./, '')
+      const origin = location.protocol + '//help.' + apex + (location.port ? ':' + location.port : '')
+      const css = document.createElement('link')
+      css.rel = 'stylesheet'
+      css.href = origin + '/widget/sputnik.css?v=20261201a'
+      document.head.appendChild(css)
+      const theme = document.createElement('link')
+      theme.rel = 'stylesheet'
+      theme.href = origin + '/v1/widget/theme.css'
+      document.head.appendChild(theme)
+      const script = document.createElement('script')
+      script.src = origin + '/widget/sputnik.js?v=20261201a'
+      document.body.appendChild(script)
+    })()
+
+    const METRIKA_ID = 114876514
+    const trackGoal = (name) => { try { if (METRIKA_ID && window.ym) window.ym(METRIKA_ID, 'reachGoal', name) } catch (_) { /* Метрика ещё не подключена */ } }
+
+    function openWidget() {
+      trackGoal('nko_demo_click')
+      if (window.ParkinsonChatWidget && window.ParkinsonChatWidget.open) {
+        window.ParkinsonChatWidget.open()
+      } else {
+        window.__sputnikOpenRequested = true
+        window.dispatchEvent(new Event('sputnik-open'))
+      }
+    }
+    document.getElementById('ask').addEventListener('click', openWidget)
+    document.getElementById('ask-cta').addEventListener('click', openWidget)
+  </script>
+</body>
+</html>
