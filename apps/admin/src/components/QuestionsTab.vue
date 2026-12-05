@@ -130,15 +130,6 @@ li {
   padding: 8px 10px;
 }
 li span { flex: 1; }
-.icon-btn {
-  padding: 5px;
-  line-height: 0;
-  color: var(--muted);
-}
-.icon-btn--danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  color: var(--danger);
-}
 .ok { color: var(--success); margin: 0; }
 .err { color: var(--danger); margin: 0; }
 </style>

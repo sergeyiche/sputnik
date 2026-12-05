@@ -15,6 +15,13 @@ export type AdminTab = (typeof ADMIN_TABS)[number]['id']
 export interface AdminRoute {
   tab: AdminTab
   sessionId: string | null
+  skillName: string | null
+}
+
+export interface RouteTarget {
+  tab: AdminTab
+  sessionId?: string | null
+  skillName?: string | null
 }
 
 const TAB_IDS = new Set<string>(ADMIN_TABS.map((tab) => tab.id))
@@ -46,30 +53,41 @@ function readRoute(): AdminRoute {
     rest = ''
   }
 
-  const segment = rest.replace(/^\/+|\/+$/g, '').split('/')[0] ?? ''
+  const segments = rest.replace(/^\/+|\/+$/g, '').split('/')
+  const segment = segments[0] ?? ''
   const tab = isTab(segment) ? segment : DEFAULT_TAB
+  const params = new URLSearchParams(window.location.search)
   let sessionId: string | null = null
+  let skillName: string | null = null
 
   if (tab === 'sessions') {
-    const value = new URLSearchParams(window.location.search).get('session')
+    const value = params.get('session')
     if (value) sessionId = value
   }
+  if (tab === 'skills') {
+    const value = params.get('skill')
+    if (value) skillName = value
+  }
 
-  return { tab, sessionId }
+  return { tab, sessionId, skillName }
 }
 
 function buildUrl(route: AdminRoute): string {
   const params = new URLSearchParams(window.location.search)
   params.delete('session')
+  params.delete('skill')
   if (route.tab === 'sessions' && route.sessionId) {
     params.set('session', route.sessionId)
+  }
+  if (route.tab === 'skills' && route.skillName) {
+    params.set('skill', route.skillName)
   }
   const search = params.toString()
   return `${routeBase()}/${route.tab}${search ? `?${search}` : ''}`
 }
 
 function sameRoute(left: AdminRoute, right: AdminRoute): boolean {
-  return left.tab === right.tab && left.sessionId === right.sessionId
+  return left.tab === right.tab && left.sessionId === right.sessionId && left.skillName === right.skillName
 }
 
 const state = reactive<AdminRoute>(readRoute())
@@ -82,6 +100,7 @@ function syncFromLocation() {
   const next = readRoute()
   state.tab = next.tab
   state.sessionId = next.sessionId
+  state.skillName = next.skillName
 }
 
 /** Call once, before mounting the app. */
@@ -91,10 +110,11 @@ export function startRouter() {
   window.addEventListener('popstate', syncFromLocation)
 }
 
-export function navigate(next: AdminRoute, options: { replace?: boolean } = {}) {
+export function navigate(next: RouteTarget, options: { replace?: boolean } = {}) {
   const target: AdminRoute = {
     tab: next.tab,
-    sessionId: next.tab === 'sessions' ? next.sessionId : null,
+    sessionId: next.tab === 'sessions' ? (next.sessionId ?? null) : null,
+    skillName: next.tab === 'skills' ? (next.skillName ?? null) : null,
   }
   if (sameRoute(state, target)) return
 
@@ -107,4 +127,5 @@ export function navigate(next: AdminRoute, options: { replace?: boolean } = {}) 
 
   state.tab = target.tab
   state.sessionId = target.sessionId
+  state.skillName = target.skillName
 }

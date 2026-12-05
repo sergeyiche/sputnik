@@ -76,6 +76,26 @@ button {
   font-size: 0.85rem;
 }
 
+.icon-btn {
+  padding: 5px;
+  line-height: 0;
+  color: var(--muted);
+}
+
+.icon-btn--danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.icon-btn--enable {
+  color: var(--success);
+}
+
+.icon-btn--enable:hover:not(:disabled) {
+  border-color: var(--success);
+  color: var(--success);
+}
+
 .card {
   background: #fff;
   border: 1px solid var(--border);
