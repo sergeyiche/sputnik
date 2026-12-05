@@ -108,6 +108,81 @@ def test_apply_skills_includes_context_skill_suggestions(tmp_path: Path) -> None
 
     assert turn.suggestions == ("Как справиться с тревогой?", "Что делать с апатией?")
 
+def test_example_scores_rank_skills_by_their_examples() -> None:
+    from packages.skills.router import SkillRouter
+
+    class _FakeEmb:
+        def embed_query(self, text: str) -> list[float]:
+            return [1.0, 0.0] if "трев" in text.casefold() else [0.0, 1.0]
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return [self.embed_query(text) for text in texts]
+
+    anxious = _skill(
+        id=1,
+        examples=(SkillExample(id=1, text="Как справиться с тревогой?"),),
+    )
+    unrelated = _skill(
+        id=2,
+        name="urinary",
+        examples=(SkillExample(id=2, text="Частые ночные походы в туалет"),),
+    )
+    scores = SkillRouter(_FakeEmb(), threshold=0.5).example_scores(
+        [anxious, unrelated],
+        "Мне очень тревожно",
+    )
+
+    assert scores[1] > scores[2]
+
+
+def test_context_skill_outranks_spurious_domain_match(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    tenant = store.register(slug="acme", name="A", email="a@acme.org", password="secret123")
+    store.create_skill(
+        tenant.id,
+        {
+            "name": "urinary",
+            "title": "Мочеиспускание",
+            "description": "Ночные походы в туалет.",
+            "body": "Отвечай по теме.",
+            "config": {"suggestions": ["Как уменьшить частые ночные походы в туалет?"]},
+        },
+    )
+    store.create_skill(
+        tenant.id,
+        {
+            "name": "psiho-bp",
+            "title": "Психическое состояние и сон",
+            "type": "context",
+            "activation": "always",
+            "description": "Тревога, апатия и сон при болезни Паркинсона.",
+            "body": "Отвечай бережно.",
+            "config": {"suggestions": ["Что делать при тревоге?", "Как улучшить сон и память?"]},
+        },
+    )
+
+    class _FakeRouter:
+        def match(self, tenant_id, skills, question, *, sticky_names=None, revision=0):
+            domain = next(skill for skill in skills if skill.name == "urinary")
+            return [MatchedSkill(skill=domain, score=0.874)]
+
+        def example_scores(self, skills, question):
+            return {skill.id: 0.883 for skill in skills}
+
+    turn = apply_skills(
+        store=store,
+        sticky=StickySkillState(),
+        tenant_id=tenant.id,
+        session_id="s1",
+        question="Мне очень тревожно и трудно засыпать",
+        search_query="Мне очень тревожно и трудно засыпать",
+        base_prompt="База.",
+        router=_FakeRouter(),
+    )
+
+    assert turn.suggestions[0] == "Что делать при тревоге?"
+    assert "Как уменьшить частые ночные походы в туалет?" in turn.suggestions
+
 
 def test_sticky_state_decrements() -> None:
     sticky = StickySkillState()

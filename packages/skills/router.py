@@ -234,6 +234,43 @@ class SkillRouter:
         selected.sort(key=lambda item: (item.skill.priority, item.score), reverse=True)
         return selected[: self._max_active]
 
+    def example_scores(self, skills: list[Skill], question: str) -> dict[int, float]:
+        """Max cosine between a question and each skill's examples (or description).
+
+        Unlike ``match``, this also scores context skills: they are always
+        active, so their match score says nothing about relevance, but their
+        continuation chips still have to be ranked against domain chips.
+        """
+        question = question.strip()
+        if not question:
+            return {}
+
+        texts_by_skill: dict[int, list[str]] = {}
+        flat: list[str] = []
+        for skill in skills:
+            if not skill.enabled:
+                continue
+            texts = [example.text.strip() for example in skill.examples if example.text.strip()]
+            if not texts:
+                description = (skill.description or "").strip()
+                texts = [description] if description else []
+            if not texts:
+                continue
+            texts_by_skill[skill.id] = texts
+            flat.extend(texts)
+        if not flat:
+            return {}
+
+        query_vec = self._embeddings.embed_query(question)
+        vectors = self._embeddings.embed_documents(flat)
+        scores: dict[int, float] = {}
+        offset = 0
+        for skill_id, texts in texts_by_skill.items():
+            window = vectors[offset : offset + len(texts)]
+            scores[skill_id] = max(cosine(query_vec, vector) for vector in window)
+            offset += len(texts)
+        return scores
+
 
 def _match_any(skill: Skill) -> tuple[str, ...]:
     if isinstance(skill.config, dict):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from packages.skills.router import (
     followup_suggestions,
     merge_skill_instructions,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,12 @@ def memory_config(skill: Skill | None) -> dict:
     }
 
 
+def _has_suggestions(skill: Skill) -> bool:
+    config = skill.config if isinstance(skill.config, dict) else {}
+    raw = config.get("suggestions")
+    return isinstance(raw, list) and any(str(item).strip() for item in raw)
+
+
 def apply_skills(
     *,
     store: PlatformStore,
@@ -139,6 +148,9 @@ def apply_skills(
 
     context = select_context_skills(skills)
 
+    # Domain route scores the resolved standalone question, not the raw short follow-up.
+    route_text = (search_query or question).strip() or question.strip()
+
     # Workflow/context-only tenants must not load embeddings just to discover
     # that there are no domain skills to route.
     domain_skills = [item for item in skills if item.skill_type == "domain" and item.enabled]
@@ -150,8 +162,6 @@ def apply_skills(
             router = router_factory()
 
         revision = store.skills_revision(tenant_id)
-        # Domain route scores the resolved standalone question, not the raw short follow-up.
-        route_text = (search_query or question).strip() or question.strip()
         matched_domain = router.match(
             tenant_id,
             skills,
@@ -162,9 +172,33 @@ def apply_skills(
         sticky.commit(session_id, matched_domain)
 
     matched = [*context, *matched_domain]
-    # Domain skills first, then context skills: a context skill may also carry
-    # explicit follow-up chips (e.g. the psychological-support skill).
     suggestion_skills = [*matched_domain, *context]
+    # Context skills are always active, so their match score is 1.0 and says
+    # nothing about relevance. Rank every suggestion-bearing skill by its
+    # examples, otherwise a spurious domain match (e.g. "urinary" for a sleep
+    # question) outranks the actually relevant context skill ("psiho-bp").
+    needs_scores = [
+        item.skill
+        for item in suggestion_skills
+        if _has_suggestions(item.skill)
+        and (item.skill.skill_type != "domain" or item.score <= 0)
+    ]
+    if needs_scores and router is not None:
+        try:
+            scores = router.example_scores(needs_scores, route_text)
+        except Exception:  # noqa: BLE001 - suggestions must not break the turn
+            logger.warning("Suggestion ranking failed", exc_info=True)
+            scores = {}
+        if scores:
+            suggestion_skills = sorted(
+                suggestion_skills,
+                key=lambda item: (
+                    item.score
+                    if item.skill.skill_type == "domain" and item.score > 0
+                    else scores.get(item.skill.id, 0.0)
+                ),
+                reverse=True,
+            )
     return SkillTurn(
         matched=matched,
         system_prompt=merge_skill_instructions(base_prompt, matched) if matched else None,
