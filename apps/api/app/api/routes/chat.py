@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import re
 import uuid
 from dataclasses import dataclass, replace
@@ -26,14 +28,21 @@ from apps.api.app.deps import (
 )
 from packages.platform.context import scope_var, tenant_var
 from packages.dialogue.followup import fallback_standalone, is_followup, resolve_turn
-from packages.dialogue.memory import MemoryFact, extract_facts, inject_memory_block
+from packages.dialogue.followup_suggestions import choose_followup_suggestions, followup_mode
+from packages.dialogue.memory import MEMORY_KEYS, MemoryFact, extract_facts, inject_memory_block
 from packages.dialogue.store import DialogueStore
 from packages.integrations.gigachat.auth import get_gigachat_auth_service
 from packages.integrations.gigachat.errors import is_gigachat_auth_error
 from packages.integrations.mailtrap import MailtrapMailer
 from packages.knowledge.base import RetrievedChunk
 from packages.rag.pipeline import RAGPipeline, RAGResponse
-from packages.security.disclaimer import MEDICAL_DISCLAIMER, append_disclaimer, is_suspicious_query
+from packages.rag.prompts import strip_trailing_disclaimer
+from packages.security.disclaimer import (
+    MEDICAL_DISCLAIMER,
+    append_disclaimer,
+    is_crisis_query,
+    is_suspicious_query,
+)
 from packages.skills.models import Skill
 from packages.skills.runtime import (
     SkillTurn,
@@ -224,13 +233,25 @@ async def chat(
     )
     _record_chat_usage(tenant, result)
 
+    suggestions = await _resolve_suggestions(
+        rag,
+        dialogue,
+        tenant=tenant,
+        tenant_id=tenant_id,
+        session_id=sid,
+        skill_turn=skill,
+        question=request.message,
+        answer=result.answer,
+        history=prepared.history,
+        topic=prepared.new_topic,
+    )
     payload = ChatResponse(
         answer=answer,
         sources=result.sources,
         session_id=sid,
         disclaimer=disclaimer,
         skills=result.skills or [],
-        suggestions=list(skill.suggestions) if skill else [],
+        suggestions=suggestions,
     )
     body = json.dumps(payload.model_dump(), ensure_ascii=False, indent=2) + "\n"
     answered = Response(
@@ -436,6 +457,78 @@ def _add_city(text: str, city: str) -> str:
     return f"{text} {city}".strip()
 
 
+def _static_suggestions(skill_turn: SkillTurn | None, question: str) -> list[str]:
+    """Chips from active skills; hidden for acute or off-topic turns."""
+    if followup_mode() == "off" or is_crisis_query(question) or is_suspicious_query(question):
+        return []
+    return list(skill_turn.suggestions) if skill_turn else []
+
+
+def _suggestion_limit() -> int:
+    try:
+        value = int(os.getenv("SKILLS_SUGGESTION_COUNT", "3") or "3")
+    except ValueError:
+        return 3
+    return max(0, min(value, 5))
+
+
+def _suggestion_timeout() -> float:
+    try:
+        value = float(os.getenv("FOLLOWUP_SUGGESTIONS_TIMEOUT", "8"))
+    except ValueError:
+        return 8.0
+    return max(1.0, min(value, 20.0))
+
+
+async def _resolve_suggestions(
+    rag: RAGPipeline,
+    dialogue: DialogueStore,
+    *,
+    tenant,
+    tenant_id: int | None,
+    session_id: str,
+    skill_turn: SkillTurn | None,
+    question: str,
+    answer: str,
+    history: list[dict[str, str]],
+    topic: str,
+) -> list[str]:
+    """Skill chips first; contextual generation only when the skill is silent."""
+    static = _static_suggestions(skill_turn, question)
+    if static or followup_mode() != "llm":
+        return static
+
+    memory_note = ""
+    try:
+        memories = dialogue.list_memories(session_id, tenant_id=tenant_id, limit=8)
+        memory_note = "; ".join(
+            f"{MEMORY_KEYS.get(item.key, item.key)}: {item.value}"
+            for item in memories
+            if item.value.strip()
+        )
+    except Exception:  # noqa: BLE001 - suggestions must not break the answer
+        memory_note = ""
+
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(
+                choose_followup_suggestions,
+                rag.llm,
+                question=question,
+                answer=strip_trailing_disclaimer(answer or ""),
+                history=history,
+                topic=topic,
+                org_name=tenant.name if tenant is not None else "",
+                memory=memory_note,
+                limit=_suggestion_limit(),
+            ),
+            timeout=_suggestion_timeout(),
+        )
+    except Exception as exc:  # noqa: BLE001 - the answer is already ready
+        logging.getLogger(__name__).warning("Follow-up suggestions unavailable: %s", exc)
+        return []
+
+
 def _with_answer_suffix(answer: str, suffix: str, disclaimer: str) -> str:
     """Append a workflow offer before the medical disclaimer when possible."""
     suffix = (suffix or "").strip()
@@ -609,13 +702,16 @@ def _direct_response(
     )
     _record_question_usage(tenant)
     skill = prepared.skill_turn
+    # Exact lookup answers keep the skill's continuation chips; a clarification
+    # question expects the user's answer, not a clickable next question.
+    suggestions = _static_suggestions(skill, message) if prepared.direct_answer else []
     payload = ChatResponse(
         answer=answer,
         sources=sources,
         session_id=sid,
         disclaimer=disclaimer,
         skills=skill.payload() if skill else [],
-        suggestions=[],
+        suggestions=suggestions,
     )
     body = json.dumps(payload.model_dump(), ensure_ascii=False, indent=2) + "\n"
     response = Response(
@@ -763,12 +859,15 @@ async def _stream_answer(
             user_text=message,
         )
         _record_question_usage(tenant)
+        directed = (
+            _static_suggestions(prepared.skill_turn, message) if prepared.direct_answer else []
+        )
         done_payload = {
             "done": True,
             "session_id": sid,
             "sources": sources,
             "skills": prepared.skill_turn.payload() if prepared.skill_turn else [],
-            "suggestions": [],
+            "suggestions": directed,
         }
         yield f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n"
         return
@@ -838,7 +937,18 @@ async def _stream_answer(
         user_text=message,
     )
     _record_stream_usage(tenant, sources)
-    suggestions = list(prepared.skill_turn.suggestions) if prepared.skill_turn else []
+    suggestions = await _resolve_suggestions(
+        rag,
+        dialogue,
+        tenant=tenant,
+        tenant_id=tenant_id,
+        session_id=sid,
+        skill_turn=prepared.skill_turn,
+        question=message,
+        answer=full_answer,
+        history=prepared.history,
+        topic=prepared.new_topic,
+    )
     done_payload = {
         "done": True,
         "session_id": sid,

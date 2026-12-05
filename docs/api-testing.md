@@ -77,6 +77,8 @@ curl -s http://localhost:8000/v1/knowledge/status | python3 -m json.tool
 curl -s "http://localhost:8000/v1/suggestions/starter?count=3" | python3 -m json.tool
 ```
 
+Подсказки после ответа приходят в том же ответе `POST /v1/chat` (поле `suggestions`). Сначала используются `config.suggestions` сработавших навыков; если их нет, сервер генерирует вопросы по контексту диалога (вопрос, ответ, история, тема, память сессии). Отключить генерацию: `FOLLOWUP_SUGGESTIONS_MODE=static` (только подсказки навыков) или `off` (без подсказок после ответа).
+
 ### 5. Запуск API
 
 **Локально:**

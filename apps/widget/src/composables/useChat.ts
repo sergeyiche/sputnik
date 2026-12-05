@@ -73,6 +73,7 @@ export function useChat(options: UseChatOptions) {
   const suggestions = ref<string[]>([])
   const suggestionCount = options.suggestionCount ?? 3
   let historyToken = 0
+  let suggestionToken = 0
 
   function apiBase(): string {
     return resolveApiUrl(options.apiUrl)
@@ -83,6 +84,7 @@ export function useChat(options: UseChatOptions) {
   }
 
   async function loadStarterSuggestions() {
+    const token = suggestionToken
     try {
       const response = await fetch(
         `${apiBase()}/v1/suggestions/starter?count=${suggestionCount}`,
@@ -91,9 +93,12 @@ export function useChat(options: UseChatOptions) {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const data = await response.json()
       const items = Array.isArray(data?.suggestions) ? data.suggestions : []
+      // Стартовые вопросы уместны только в пустом диалоге: ответ на первое
+      // сообщение уже принесёт подсказки продолжения.
+      if (token !== suggestionToken || messages.value.length) return
       suggestions.value = items
     } catch {
-      suggestions.value = []
+      if (token === suggestionToken && !messages.value.length) suggestions.value = []
     }
   }
 
@@ -123,6 +128,7 @@ export function useChat(options: UseChatOptions) {
 
   function clearChat() {
     historyToken += 1
+    suggestionToken += 1
     messages.value = []
     error.value = null
     restoring.value = false
@@ -133,6 +139,7 @@ export function useChat(options: UseChatOptions) {
 
   async function loadHistory() {
     const token = ++historyToken
+    suggestionToken += 1
     restoring.value = true
     try {
       const response = await fetch(`${apiBase()}/v1/session`, {
@@ -176,6 +183,7 @@ export function useChat(options: UseChatOptions) {
     error.value = null
     isLoading.value = true
     suggestions.value = []
+    suggestionToken += 1
 
     const userMsg: ChatMessage = {
       id: generateId(),

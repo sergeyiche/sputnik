@@ -162,11 +162,14 @@ def apply_skills(
         sticky.commit(session_id, matched_domain)
 
     matched = [*context, *matched_domain]
+    # Domain skills first, then context skills: a context skill may also carry
+    # explicit follow-up chips (e.g. the psychological-support skill).
+    suggestion_skills = [*matched_domain, *context]
     return SkillTurn(
         matched=matched,
         system_prompt=merge_skill_instructions(base_prompt, matched) if matched else None,
         search_query=enrich_search_query(search_query, matched_domain),
         boost_sources=boost_documents(matched_domain),
         boost_limit=boost_limit_for(matched_domain),
-        suggestions=tuple(followup_suggestions(matched_domain, asked=question)),
+        suggestions=tuple(followup_suggestions(suggestion_skills, asked=question)),
     )

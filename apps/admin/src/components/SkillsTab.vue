@@ -360,6 +360,10 @@ async function preview() {
         <label>
           Подсказки продолжения (после ответа)
           <textarea v-model="form.suggestions" rows="3" placeholder="По одной подсказке на строку" />
+          <small class="hint">
+            Показываются после ответа, если навык сработал. Если подсказок нет, вопросы
+            генерируются по контексту диалога.
+          </small>
         </label>
         <label>
           Подсказки для поиска

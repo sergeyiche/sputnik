@@ -16,7 +16,7 @@ from packages.skills.router import (
     merge_skill_instructions,
 )
 from packages.skills.models import MatchedSkill, Skill, SkillExample
-from packages.skills.runtime import is_attention_enabled, select_context_skills
+from packages.skills.runtime import apply_skills, is_attention_enabled, select_context_skills
 from packages.skills.seeds import PARKINSON_SKILL_SEEDS
 
 
@@ -53,7 +53,7 @@ def test_merge_and_enrich_helpers() -> None:
     assert boost_documents(matched) == ["a.txt"]
 
 
-def test_followup_suggestions_prefer_config_then_examples() -> None:
+def test_followup_suggestions_use_only_explicit_config() -> None:
     skill = _skill(
         config={"suggestions": ["А дозировку?", "А побочные эффекты?"]},
         examples=(
@@ -63,9 +63,50 @@ def test_followup_suggestions_prefer_config_then_examples() -> None:
     )
     matched = [MatchedSkill(skill=skill, score=0.9)]
     chips = followup_suggestions(matched, asked="Какие лекарства применяют?", limit=3)
-    assert chips[0] == "А дозировку?"
-    assert "А побочные эффекты?" in chips
+    assert chips == ["А дозировку?", "А побочные эффекты?"]
+    # Router examples are activation phrases, not continuation questions.
     assert "Какие лекарства применяют?" not in chips
+
+
+def test_context_skill_suggestions_are_used() -> None:
+    skill = _skill(
+        skill_type="context",
+        activation="always",
+        name="psiho-bp",
+        title="Психологическая поддержка",
+        config={"suggestions": ["Как справиться с тревогой?", "Что делать с апатией?"]},
+    )
+    chips = followup_suggestions([MatchedSkill(skill=skill, score=1.0)], asked="Мне тревожно", limit=3)
+    assert chips == ["Как справиться с тревогой?", "Что делать с апатией?"]
+
+
+def test_apply_skills_includes_context_skill_suggestions(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    tenant = store.register(slug="acme", name="A", email="a@acme.org", password="secret123")
+    store.create_skill(
+        tenant.id,
+        {
+            "name": "psiho-bp",
+            "title": "Психологическая поддержка",
+            "type": "context",
+            "activation": "always",
+            "description": "Эмоциональная поддержка при болезни Паркинсона.",
+            "body": "Отвечай бережно.",
+            "config": {"suggestions": ["Как справиться с тревогой?", "Что делать с апатией?"]},
+        },
+    )
+
+    turn = apply_skills(
+        store=store,
+        sticky=StickySkillState(),
+        tenant_id=tenant.id,
+        session_id="s1",
+        question="Мне очень тревожно",
+        search_query="Мне очень тревожно",
+        base_prompt="База.",
+    )
+
+    assert turn.suggestions == ("Как справиться с тревогой?", "Что делать с апатией?")
 
 
 def test_sticky_state_decrements() -> None:

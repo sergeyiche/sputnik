@@ -298,7 +298,12 @@ def followup_suggestions(
     asked: str,
     limit: int | None = None,
 ) -> list[str]:
-    """Chip texts after an answer: config.suggestions first, then unused examples."""
+    """Chip texts after an answer: only explicit ``config.suggestions``.
+
+    Router examples describe questions that must activate a skill; they are not
+    continuation questions. When no skill carries explicit suggestions, the
+    caller generates chips from the dialogue context instead.
+    """
     if limit is None:
         limit = int(os.getenv("SKILLS_SUGGESTION_COUNT", "3") or "3")
     limit = max(0, min(limit, 6))
@@ -310,13 +315,12 @@ def followup_suggestions(
     out: list[str] = []
 
     for item in matched:
-        pool: list[str] = []
         cfg = item.skill.config if isinstance(item.skill.config, dict) else {}
         raw = cfg.get("suggestions")
-        if isinstance(raw, list):
-            pool.extend(str(x).strip() for x in raw if str(x).strip())
-        pool.extend(ex.text.strip() for ex in item.skill.examples if ex.text.strip())
-        for text in pool:
+        if not isinstance(raw, list):
+            continue
+        for value in raw:
+            text = str(value).strip()
             key = " ".join(text.lower().split())
             if not key or key in seen:
                 continue

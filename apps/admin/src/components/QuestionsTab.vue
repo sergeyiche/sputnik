@@ -65,7 +65,12 @@ async function remove(id: number) {
 
 <template>
   <div class="questions">
-    <p class="hint">В виджете показываются не больше трёх случайных вопросов. Если список пуст, блок с примерами скрыт.</p>
+    <p class="hint">
+      Эти вопросы показываются случайно в начале сессии, пока диалог пуст. После ответов
+      сначала показываются подсказки сработавшего навыка, а если их нет — вопросы по
+      контексту диалога. В виджете видно не больше трёх стартовых вопросов; если список
+      пуст, блок с примерами скрыт.
+    </p>
     <form class="add" @submit.prevent="add">
       <input v-model="draft" maxlength="240" required placeholder="Новый вопрос" />
       <button class="btn btn--primary" type="submit">Добавить</button>
