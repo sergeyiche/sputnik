@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, setUnauthorizedHandler } from './api'
 import ImportTab from './components/ImportTab.vue'
 import LoginForm from './components/LoginForm.vue'
@@ -10,23 +10,13 @@ import QuestionsTab from './components/QuestionsTab.vue'
 import SessionsTab from './components/SessionsTab.vue'
 import SkillsTab from './components/SkillsTab.vue'
 import WidgetTab from './components/WidgetTab.vue'
+import { ADMIN_TABS, adminRoute, navigate, type AdminTab } from './router'
 
-type Tab = 'sources' | 'import' | 'prompt' | 'questions' | 'skills' | 'widget' | 'sessions'
 const operatorConsole = window.location.pathname.startsWith('/console')
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'sources', label: 'База знаний' },
-  { id: 'import', label: 'Импорт' },
-  { id: 'prompt', label: 'Промпт' },
-  { id: 'questions', label: 'Вопросы' },
-  { id: 'skills', label: 'Навыки' },
-  { id: 'widget', label: 'Виджет' },
-  { id: 'sessions', label: 'Сессии' },
-]
 
 const username = ref<string | null>(null)
 const checking = ref(true)
-const activeTab = ref<Tab>('sources')
+const activeTab = computed(() => adminRoute.tab)
 const openingReset = ref(window.location.hash.startsWith('#reset='))
 
 setUnauthorizedHandler(() => {
@@ -41,6 +31,11 @@ function onAuthenticated(name: string) {
 function onPasswordChanged() {
   openingReset.value = false
   username.value = null
+}
+
+function selectTab(tab: AdminTab) {
+  if (tab === activeTab.value) return
+  navigate({ tab, sessionId: null })
 }
 
 async function logout() {
@@ -84,14 +79,14 @@ onMounted(async () => {
       </div>
       <nav class="tabs" role="tablist">
         <button
-          v-for="tab in TABS"
+          v-for="tab in ADMIN_TABS"
           :key="tab.id"
           class="tabs__item"
           :class="{ 'is-active': activeTab === tab.id }"
           type="button"
           role="tab"
           :aria-selected="activeTab === tab.id"
-          @click="activeTab = tab.id"
+          @click="selectTab(tab.id)"
         >
           {{ tab.label }}
         </button>

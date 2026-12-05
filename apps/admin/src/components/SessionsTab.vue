@@ -1,18 +1,54 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type SessionSummary, type SessionTranscript } from '../api'
 import { formatDate } from '../format'
+import { adminRoute, navigate } from '../router'
 
 const items = ref<SessionSummary[]>([])
 const nextBefore = ref<string | null>(null)
-const selectedId = ref<string | null>(null)
+const selectedId = computed(() => adminRoute.sessionId)
 const transcript = ref<SessionTranscript | null>(null)
 const loadingList = ref(false)
 const loadingTranscript = ref(false)
 const error = ref('')
 
+let disposed = false
+let transcriptRequest = 0
+
+watch(
+  () => adminRoute.sessionId,
+  async (id) => {
+    const request = ++transcriptRequest
+    error.value = ''
+    if (!id) {
+      transcript.value = null
+      loadingTranscript.value = false
+      return
+    }
+
+    loadingTranscript.value = true
+    try {
+      const result = await api.session(id)
+      if (request !== transcriptRequest) return
+      transcript.value = result
+    } catch (exc) {
+      if (request !== transcriptRequest) return
+      transcript.value = null
+      error.value = exc instanceof Error ? exc.message : 'Не удалось открыть диалог'
+    } finally {
+      if (request === transcriptRequest) loadingTranscript.value = false
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   void loadList()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  transcriptRequest += 1
 })
 
 async function loadList(before?: string) {
@@ -20,30 +56,26 @@ async function loadList(before?: string) {
   error.value = ''
   try {
     const page = await api.sessions(before)
+    if (disposed) return
     items.value = before ? [...items.value, ...page.items] : page.items
     nextBefore.value = page.next_before
-    if (!selectedId.value && items.value.length) {
-      await openSession(items.value[0].session_id)
+    if (!adminRoute.sessionId && adminRoute.tab === 'sessions' && items.value.length) {
+      navigate(
+        { tab: 'sessions', sessionId: items.value[0].session_id },
+        { replace: true },
+      )
     }
   } catch (exc) {
+    if (disposed) return
     error.value = exc instanceof Error ? exc.message : 'Не удалось загрузить диалоги'
   } finally {
     loadingList.value = false
   }
 }
 
-async function openSession(id: string) {
-  selectedId.value = id
-  loadingTranscript.value = true
-  error.value = ''
-  try {
-    transcript.value = await api.session(id)
-  } catch (exc) {
-    transcript.value = null
-    error.value = exc instanceof Error ? exc.message : 'Не удалось открыть диалог'
-  } finally {
-    loadingTranscript.value = false
-  }
+function selectSession(id: string) {
+  if (id === adminRoute.sessionId) return
+  navigate({ tab: 'sessions', sessionId: id })
 }
 
 function sourceTitle(source: { title?: string; index?: number }): string {
@@ -66,7 +98,7 @@ function sourceTitle(source: { title?: string; index?: number }): string {
           type="button"
           class="list__item"
           :class="{ 'is-active': item.session_id === selectedId }"
-          @click="openSession(item.session_id)"
+          @click="selectSession(item.session_id)"
         >
           <span class="list__preview">{{ item.preview }}</span>
           <span class="list__meta">{{ formatDate(item.updated_at) }} · {{ item.message_count }}</span>
