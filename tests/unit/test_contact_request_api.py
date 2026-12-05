@@ -316,3 +316,39 @@ def test_prepare_failure_returns_polite_answer(
     assert "Извините, у меня не получилось обработать запрос, попробуйте позже" in response.json()["answer"]
     assert "Acme" in caplog.text
     assert "No address associated with hostname" in caplog.text
+
+
+def test_contact_request_saves_care_profile(chat_client) -> None:
+    client, store, tenant, mailer, _rag = chat_client
+    response = _chat(
+        client,
+        "Перезвоните мне, меня зовут Анна, +7 999 123-45-67",
+        "sess-api-care-profile",
+    )
+    assert response.status_code == 200
+    from packages.care.store import CareStore
+
+    care = CareStore(Path(settings.platform_db_path))
+    profile = care.profile_for_session("sess-api-care-profile", tenant_id=tenant.id)
+    assert profile is not None
+    contacts = care.contact_for_profile(profile.id, tenant_id=tenant.id)
+    assert [item.channel for item in contacts] == ["phone"]
+    assert contacts[0].normalized == "+79991234567"
+
+
+def test_contact_is_saved_even_if_email_fails(chat_client) -> None:
+    client, store, tenant, mailer, _rag = chat_client
+    mailer.fail = True
+    response = _chat(
+        client,
+        "Перезвоните мне, меня зовут Анна, +7 999 123-45-67",
+        "sess-api-care-email-fail",
+    )
+    assert response.status_code == 200
+    from packages.care.store import CareStore
+
+    care = CareStore(Path(settings.platform_db_path))
+    profile = care.profile_for_session("sess-api-care-email-fail", tenant_id=tenant.id)
+    assert profile is not None
+    contacts = care.contact_for_profile(profile.id, tenant_id=tenant.id)
+    assert [item.channel for item in contacts] == ["phone"]

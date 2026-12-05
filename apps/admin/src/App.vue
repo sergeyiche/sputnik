@@ -7,6 +7,8 @@ import PlatformConsole from './components/PlatformConsole.vue'
 import PromptTab from './components/PromptTab.vue'
 import SourcesTab from './components/SourcesTab.vue'
 import QuestionsTab from './components/QuestionsTab.vue'
+import CareProfiles from './components/CareProfiles.vue'
+import CareTab from './components/CareTab.vue'
 import SessionsTab from './components/SessionsTab.vue'
 import SkillsTab from './components/SkillsTab.vue'
 import WidgetTab from './components/WidgetTab.vue'
@@ -104,6 +106,8 @@ onMounted(async () => {
       <QuestionsTab v-else-if="activeTab === 'questions'" />
       <SkillsTab v-else-if="activeTab === 'skills'" />
       <WidgetTab v-else-if="activeTab === 'widget'" />
+      <CareTab v-else-if="activeTab === 'care'" />
+      <CareProfiles v-else-if="activeTab === 'profiles'" />
       <SessionsTab v-else />
     </main>
   </div>

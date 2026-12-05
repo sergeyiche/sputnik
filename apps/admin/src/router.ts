@@ -7,6 +7,8 @@ export const ADMIN_TABS = [
   { id: 'questions', label: 'Вопросы' },
   { id: 'skills', label: 'Навыки' },
   { id: 'widget', label: 'Виджет' },
+  { id: 'care', label: 'Забота' },
+  { id: 'profiles', label: 'Профили' },
   { id: 'sessions', label: 'Сессии' },
 ] as const
 

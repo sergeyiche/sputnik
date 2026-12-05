@@ -8,6 +8,8 @@ import smtplib
 from dataclasses import dataclass
 from email.message import EmailMessage
 
+from packages.integrations.mailtrap.emails import LOGO_CID, LOGO_FILENAME, load_logo_png
+
 logger = logging.getLogger(__name__)
 
 
@@ -82,6 +84,7 @@ class MailtrapMailer:
         to_email: str,
         subject: str,
         text: str,
+        html: str | None = None,
         attachments: list[MailAttachment] | None = None,
         reply_to: str | None = None,
     ) -> None:
@@ -94,6 +97,7 @@ class MailtrapMailer:
                     to_email=to_email,
                     subject=subject,
                     text=text,
+                    html=html,
                     attachments=files,
                     reply_to=reply_to,
                 )
@@ -102,6 +106,7 @@ class MailtrapMailer:
                     to_email=to_email,
                     subject=subject,
                     text=text,
+                    html=html,
                     attachments=files,
                     reply_to=reply_to,
                 )
@@ -124,6 +129,7 @@ class MailtrapMailer:
         to_email: str,
         subject: str,
         text: str,
+        html: str | None,
         attachments: list[MailAttachment],
         reply_to: str | None,
     ) -> None:
@@ -134,6 +140,14 @@ class MailtrapMailer:
         if reply_to:
             message["Reply-To"] = reply_to
         message.set_content(text)
+        if html:
+            message.add_alternative(html, subtype="html")
+            logo = load_logo_png()
+            if logo:
+                html_part = message.get_body(preferencelist=("html",))
+                if html_part is not None:
+                    html_part.make_related()
+                    html_part.add_related(logo, maintype="image", subtype="png", cid=LOGO_CID)
         for item in attachments:
             maintype, _, subtype = item.mimetype.partition("/")
             payload: bytes | str = item.content
@@ -176,6 +190,7 @@ class MailtrapMailer:
         to_email: str,
         subject: str,
         text: str,
+        html: str | None,
         attachments: list[MailAttachment],
         reply_to: str | None,
     ) -> None:
@@ -185,20 +200,35 @@ class MailtrapMailer:
             client = mt.MailtrapClient(token=self._api_key, sandbox=True, inbox_id=self._inbox_id)
         else:
             client = mt.MailtrapClient(token=self._api_key)
+        mail_attachments: list[mt.Attachment] = []
+        if html:
+            logo = load_logo_png()
+            if logo:
+                mail_attachments.append(
+                    mt.Attachment(
+                        # The library decodes content as UTF-8, so bytes must be base64.
+                        content=base64.b64encode(logo),
+                        filename=LOGO_FILENAME,
+                        mimetype="image/png",
+                        disposition=mt.Disposition.INLINE,
+                        content_id=LOGO_CID,
+                    )
+                )
+        mail_attachments.extend(
+            mt.Attachment(
+                content=base64.b64encode(item.content),
+                filename=item.filename,
+                mimetype=item.mimetype,
+            )
+            for item in attachments
+        )
         message = mt.Mail(
             sender=mt.Address(email=self._sender_email, name=self._sender_name),
             to=[mt.Address(email=to_email)],
             subject=subject,
             text=text,
-            attachments=[
-                mt.Attachment(
-                    content=base64.b64encode(item.content),
-                    filename=item.filename,
-                    mimetype=item.mimetype,
-                )
-                for item in attachments
-            ]
-            or None,
+            html=html,
+            attachments=mail_attachments or None,
             reply_to=mt.Address(email=reply_to) if reply_to else None,
         )
         client.send(message)

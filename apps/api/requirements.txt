@@ -21,6 +21,7 @@ pypdf>=5.0.0
 python-docx>=1.1.0
 legacy-doc>=0.2.1
 openpyxl>=3.1.0
+fpdf2>=2.8.0
 
 # tests
 pytest>=8.0.0

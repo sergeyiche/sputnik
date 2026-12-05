@@ -42,6 +42,31 @@ PARKINSON_GREETING = (
     "Здравствуйте! Я помогу найти информацию о болезни Паркинсона на основе проверенных материалов."
 )
 
+# Демонстрационная песочница: всё содержимое кабинета ognivo восстанавливается
+# к этому состоянию из консоли платформы. Сценарий взят из проекта Oracool —
+# ИИ-ассистент по болезни Паркинсона.
+SANDBOX_SLUG = "ognivo"
+SANDBOX_TENANT_NAME = "Фонд «Движение — жизнь» — демо"
+SANDBOX_WIDGET_TITLE = "Спутник — ассистент по болезни Паркинсона"
+SANDBOX_WIDGET_DESCRIPTION = (
+    "Демо ИИ-ассистента: ответы о болезни Паркинсона — симптомы, лечение, "
+    "упражнения, права и поддержка"
+)
+SANDBOX_GREETING = (
+    "Здравствуйте! Я — демонстрационный ИИ-ассистент по болезни Паркинсона. "
+    "Спросите меня о симптомах, лечении, упражнениях или поддержке."
+)
+SANDBOX_DISCLAIMER = DEFAULT_DISCLAIMER
+SANDBOX_LEGAL_NOTES = (
+    "Это демонстрационная песочница платформы «Спутник»: организация-пример собрана "
+    "по материалам ИИ-ассистента по болезни Паркинсона (проект Oracool). Ответы носят "
+    "справочный характер и не заменяют консультацию врача. Содержимое кабинета — промпт, "
+    "базу знаний и виджет — можно менять как угодно; данные восстанавливаются "
+    "к исходному состоянию из консоли платформы.\n\n"
+    "Пожалуйста, не загружайте в песочницу персональные данные пациентов, медицинские "
+    "документы и другую чувствительную информацию."
+)
+
 
 def normalize_web_color(value: str) -> str:
     """Store a CSS hex color as ``#rrggbb``."""
@@ -121,6 +146,31 @@ class IssuedReset:
 class IssuedSignup:
     email: str
     token: str
+
+
+@dataclass(frozen=True)
+class OnboardingLead:
+    signup_id: int
+    name: str
+    phone: str
+    email: str
+    email_verified_at: str
+    created_at: str
+    expires_at: str
+    expired: bool
+    step: str
+    sandbox_grants: int
+    last_sandbox_at: str
+
+
+@dataclass(frozen=True)
+class IssuedSandbox:
+    signup_id: int
+    tenant_id: int
+    slug: str
+    email: str
+    password: str
+    grant_id: int
 
 
 @dataclass(frozen=True)
@@ -219,6 +269,7 @@ class PlatformStore:
         with self._lock, self._session() as conn:
             if conn.execute("SELECT 1 FROM tenants WHERE slug = ?", (slug,)).fetchone():
                 raise SlugTakenError("Этот поддомен уже занят")
+            self._release_sandbox_email(conn, email)
             if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
                 raise EmailTakenError("Этот email уже зарегистрирован")
             cursor = conn.execute(
@@ -356,6 +407,7 @@ class PlatformStore:
         expires = (now + timedelta(seconds=ttl_seconds)).isoformat()
         stamp = now.isoformat()
         with self._lock, self._session() as conn:
+            self._release_sandbox_email(conn, email)
             if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
                 raise EmailTakenError("Этот email уже зарегистрирован")
             existing = conn.execute(
@@ -365,7 +417,20 @@ class PlatformStore:
             if existing is not None:
                 if existing["submitted_at"] or not _expired(existing["expires_at"], now):
                     raise EmailTakenError("Этот email уже зарегистрирован")
-                conn.execute("DELETE FROM signups WHERE id = ?", (existing["id"],))
+                # The expired row may carry sandbox grant history, so reuse it
+                # instead of deleting (FK from sandbox_grants).
+                conn.execute(
+                    """
+                    UPDATE signups
+                    SET name = ?, phone = ?, token_hash = ?, expires_at = ?,
+                        email_verified_at = NULL, slug = NULL, password_hash = NULL,
+                        widget_title = NULL, widget_description = NULL, primary_color = NULL,
+                        submitted_at = NULL, consent_at = ?, created_at = ?
+                    WHERE id = ?
+                    """,
+                    (name, phone, _token_hash(token), expires, stamp, stamp, existing["id"]),
+                )
+                return IssuedSignup(email=email, token=token)
             conn.execute(
                 """
                 INSERT INTO signups (name, phone, email, token_hash, expires_at, consent_at, created_at)
@@ -461,6 +526,7 @@ class PlatformStore:
                 raise PlatformError("Сначала укажите адрес и пароль")
             if conn.execute("SELECT 1 FROM tenants WHERE slug = ?", (slug,)).fetchone():
                 raise SlugTakenError("Этот поддомен уже занят")
+            self._release_sandbox_email(conn, row["email"])
             if conn.execute("SELECT 1 FROM users WHERE email = ?", (row["email"],)).fetchone():
                 raise EmailTakenError("Этот email уже зарегистрирован")
             cursor = conn.execute(
@@ -548,6 +614,11 @@ class PlatformStore:
             row = conn.execute(_TENANT_SQL + " WHERE t.id = ?", (tenant_id,)).fetchone()
         return _tenant(row) if row else None
 
+    def get_by_id(self, tenant_id: int) -> Tenant | None:
+        with self._lock, self._session() as conn:
+            row = conn.execute(_TENANT_SQL + " WHERE t.id = ?", (tenant_id,)).fetchone()
+        return _tenant(row) if row else None
+
     def get_by_slug(self, slug: str) -> Tenant | None:
         with self._lock, self._session() as conn:
             row = conn.execute(_TENANT_SQL + " WHERE t.slug = ?", (slug,)).fetchone()
@@ -596,6 +667,122 @@ class PlatformStore:
         if slug == "parkinson":
             self.seed_parkinson_skills(tenant.id)
         return tenant
+
+    # --- onboarding queue / sandbox -------------------------------------------------
+
+    def list_onboarding(self) -> list[OnboardingLead]:
+        """Applications with a confirmed mailbox that never became organizations."""
+        now = datetime.now(UTC)
+        with self._lock, self._session() as conn:
+            rows = conn.execute(_ONBOARDING_SQL + " ORDER BY s.created_at DESC, s.id DESC").fetchall()
+        return [_onboarding(row, now) for row in rows]
+
+    def get_onboarding_lead(self, signup_id: int) -> OnboardingLead | None:
+        now = datetime.now(UTC)
+        sql = _ONBOARDING_SQL.replace("GROUP BY", "AND s.id = ? GROUP BY")
+        with self._lock, self._session() as conn:
+            row = conn.execute(sql, (signup_id,)).fetchone()
+        return _onboarding(row, now) if row else None
+
+    def reset_sandbox(self, *, signup_id: int, prompt_path: str, password: str) -> IssuedSandbox:
+        """Return the demo tenant to its initial state and hand it to the applicant.
+
+        The owner account of the ``ognivo`` tenant is re-pointed at the
+        applicant's confirmed mailbox, a fresh password is stored, and all
+        tenant content (skills, starter questions, widget settings, usage,
+        contact requests, password resets) is wiped and re-seeded. Knowledge
+        files, prompt versions and the chat history live outside the registry
+        and are reset by the caller.
+        """
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                "SELECT * FROM signups WHERE id = ? AND submitted_at IS NULL",
+                (signup_id,),
+            ).fetchone()
+            if row is None:
+                raise PlatformError("Заявка не найдена или онбординг уже завершён")
+            if not row["email_verified_at"]:
+                raise PlatformError("Email заявки ещё не подтверждён")
+            sandbox = conn.execute(
+                "SELECT id FROM tenants WHERE slug = ?", (SANDBOX_SLUG,)
+            ).fetchone()
+            if sandbox is None:
+                raise PlatformError("Песочница не настроена: организация ognivo отсутствует")
+            tenant_id = int(sandbox["id"])
+            email = row["email"]
+            taken = conn.execute(
+                "SELECT 1 FROM users WHERE email = ? AND tenant_id != ?",
+                (email, tenant_id),
+            ).fetchone()
+            if taken:
+                raise PlatformError("Этот email уже занят другой организацией")
+            now = _now()
+            conn.execute(
+                "UPDATE tenants SET name = ?, status = 'active', prompt_path = ? WHERE id = ?",
+                (SANDBOX_TENANT_NAME, prompt_path, tenant_id),
+            )
+            conn.execute(
+                "UPDATE users SET email = ?, phone = ?, password_hash = ? WHERE tenant_id = ?",
+                (email, row["phone"], hash_password(password), tenant_id),
+            )
+            conn.execute(
+                """
+                UPDATE widget_settings
+                SET title = ?, description = ?, primary_color = ?, show_sources = 1,
+                    greeting = ?, disclaimer = ?, legal_notes = ?, logo_name = '',
+                    position = 'bottom-right', variant = 'filled'
+                WHERE tenant_id = ?
+                """,
+                (
+                    SANDBOX_WIDGET_TITLE,
+                    SANDBOX_WIDGET_DESCRIPTION,
+                    DEFAULT_COLOR,
+                    SANDBOX_GREETING,
+                    SANDBOX_DISCLAIMER,
+                    SANDBOX_LEGAL_NOTES,
+                    tenant_id,
+                ),
+            )
+            conn.execute(
+                "DELETE FROM skill_examples WHERE skill_id IN (SELECT id FROM skills WHERE tenant_id = ?)",
+                (tenant_id,),
+            )
+            conn.execute("DELETE FROM skills WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM starter_questions WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM usage_daily WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM contact_requests WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM skill_runs WHERE tenant_id = ?", (tenant_id,))
+            conn.execute(
+                "DELETE FROM password_resets WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ?)",
+                (tenant_id,),
+            )
+            cursor = conn.execute(
+                "INSERT INTO sandbox_grants (signup_id, email, created_at) VALUES (?, ?, ?)",
+                (signup_id, email, now),
+            )
+            grant_id = int(cursor.lastrowid)
+        self.seed_parkinson_skills(tenant_id)
+        self.seed_parkinson_questions(tenant_id)
+        return IssuedSandbox(
+            signup_id=signup_id,
+            tenant_id=tenant_id,
+            slug=SANDBOX_SLUG,
+            email=email,
+            password=password,
+            grant_id=grant_id,
+        )
+
+    def seed_parkinson_questions(self, tenant_id: int) -> None:
+        """Copy the fund catalog into the tenant (used to seed the sandbox)."""
+        if self.get(tenant_id) is None:
+            raise TenantNotFoundError("Организация не найдена")
+        stamp = _now()
+        with self._lock, self._session() as conn:
+            for text in _parkinson_question_texts():
+                conn.execute(
+                    "INSERT OR IGNORE INTO starter_questions (tenant_id, text, created_at) VALUES (?, ?, ?)",
+                    (tenant_id, text, stamp),
+                )
 
     def rename_slug(self, old_slug: str, new_slug: str) -> Tenant | None:
         """Rename an organization. Owner email and password stay in the database."""
@@ -1439,6 +1626,28 @@ class PlatformStore:
             raise TenantNotFoundError("Организация не найдена")
         return tenant
 
+    def _release_sandbox_email(self, conn: sqlite3.Connection, email: str) -> None:
+        """Give a mailbox back to its owner when they (re)apply for their own account.
+
+        The sandbox tenant temporarily owns the applicant's mailbox; a new
+        application or a completed onboarding with that address detaches the
+        sandbox account to a placeholder so the mailbox can be used again.
+        """
+        user = conn.execute(
+            """
+            SELECT u.id FROM users u
+            JOIN tenants t ON t.id = u.tenant_id
+            WHERE t.slug = ? AND u.email = ?
+            """,
+            (SANDBOX_SLUG, email),
+        ).fetchone()
+        if user is None:
+            return
+        conn.execute(
+            "UPDATE users SET email = ? WHERE id = ?",
+            (_sandbox_placeholder_email(conn), user["id"]),
+        )
+
     def _insert_default_settings(
         self,
         conn: sqlite3.Connection,
@@ -1546,6 +1755,12 @@ class PlatformStore:
                     primary_color TEXT,
                     submitted_at TEXT,
                     consent_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sandbox_grants (
+                    id INTEGER PRIMARY KEY,
+                    signup_id INTEGER REFERENCES signups(id) ON DELETE SET NULL,
+                    email TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS skills (
@@ -1670,26 +1885,8 @@ class PlatformStore:
             "SELECT 1 FROM starter_questions WHERE tenant_id = ?", (tenant_id,)
         ).fetchone():
             return
-        catalog = Path(__file__).resolve().parents[2] / "config" / "starter_questions.json"
-        if not catalog.is_file():
-            return
-        try:
-            payload = json.loads(catalog.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-        raw = payload.get("questions") if isinstance(payload, dict) else payload
-        if not isinstance(raw, list):
-            return
         stamp = _now()
-        seen: set[str] = set()
-        for item in raw:
-            try:
-                text = _starter_text(str(item))
-            except PlatformError:
-                continue
-            if text in seen:
-                continue
-            seen.add(text)
+        for text in _parkinson_question_texts():
             conn.execute(
                 "INSERT INTO starter_questions (tenant_id, text, created_at) VALUES (?, ?, ?)",
                 (tenant_id, text, stamp),
@@ -1759,6 +1956,62 @@ _TENANT_SQL = """
     JOIN users u ON u.tenant_id = t.id
 """
 
+_ONBOARDING_SQL = """
+    SELECT s.id, s.name, s.phone, s.email, s.email_verified_at, s.created_at,
+           s.expires_at, s.slug,
+           COUNT(g.id) AS sandbox_grants,
+           MAX(g.created_at) AS last_sandbox_at
+    FROM signups s
+    LEFT JOIN sandbox_grants g ON g.signup_id = s.id
+    WHERE s.submitted_at IS NULL AND s.email_verified_at IS NOT NULL
+    GROUP BY s.id
+"""
+
+
+def _onboarding(row: sqlite3.Row, now: datetime) -> OnboardingLead:
+    try:
+        phone = format_phone(row["phone"])
+    except ValueError:
+        phone = row["phone"]
+    return OnboardingLead(
+        signup_id=int(row["id"]),
+        name=row["name"],
+        phone=phone,
+        email=row["email"],
+        email_verified_at=row["email_verified_at"],
+        created_at=row["created_at"],
+        expires_at=row["expires_at"],
+        expired=_expired(row["expires_at"], now),
+        step="widget" if row["slug"] else "organization",
+        sandbox_grants=int(row["sandbox_grants"] or 0),
+        last_sandbox_at=row["last_sandbox_at"] or "",
+    )
+
+
+def _parkinson_question_texts() -> list[str]:
+    catalog = Path(__file__).resolve().parents[2] / "config" / "starter_questions.json"
+    if not catalog.is_file():
+        return []
+    try:
+        payload = json.loads(catalog.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    raw = payload.get("questions") if isinstance(payload, dict) else payload
+    if not isinstance(raw, list):
+        return []
+    seen: set[str] = set()
+    texts: list[str] = []
+    for item in raw:
+        try:
+            text = _starter_text(str(item))
+        except PlatformError:
+            continue
+        if text in seen:
+            continue
+        seen.add(text)
+        texts.append(text)
+    return texts
+
 
 def _tenant(row: sqlite3.Row) -> Tenant:
     return Tenant(
@@ -1782,6 +2035,18 @@ def _expired(value: str, now: datetime) -> bool:
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     return expires < now
+
+
+def _sandbox_placeholder_email(conn: sqlite3.Connection) -> str:
+    """A mailbox that never belongs to a real applicant, unique among users."""
+    base = f"{SANDBOX_SLUG}-sandbox@spootnik.local"
+    taken = {row["email"] for row in conn.execute("SELECT email FROM users")}
+    candidate = base
+    index = 1
+    while candidate in taken:
+        candidate = f"{index}-{base}"
+        index += 1
+    return candidate
 
 
 def _starter_text(value: str) -> str:

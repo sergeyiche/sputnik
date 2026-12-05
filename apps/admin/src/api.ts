@@ -118,9 +118,23 @@ export const api = {
   setSkillEnabled: (id: number, enabled: boolean) =>
     request<SkillItem>(`/skills/${id}`, json('PATCH', { enabled })),
 
-  sessions: (before?: string) => {
+  careSettings: () => request<CareSettings>('/care/settings'),
+  saveCareSettings: (body: Partial<CareSettings>) =>
+    request<CareSettings>('/care/settings', json('PATCH', body)),
+  careMockStart: () => request<CareMockSession>('/care/mock/start', json('POST')),
+  careProfiles: (limit = 50, offset = 0) =>
+    request<CareProfileList>(`/care/profiles?limit=${limit}&offset=${offset}`),
+  careProfile: (id: number) => request<CareProfileDetail>(`/care/profiles/${id}`),
+  careMockMessage: (chatId: string, text: string) =>
+    request<{ ok: boolean; session_id: string; message_id: number }>(
+      '/care/mock/message',
+      json('POST', { chat_id: chatId, text }),
+    ),
+
+  sessions: (before?: string, channel?: string) => {
     const params = new URLSearchParams()
     if (before) params.set('before', before)
+    if (channel) params.set('channel', channel)
     const query = params.toString()
     return request<SessionList>(`/sessions${query ? `?${query}` : ''}`)
   },
@@ -175,12 +189,96 @@ export interface SkillMatch {
   sticky: boolean
 }
 
+export interface CareSettings {
+  enabled: boolean
+  nudge_enabled: boolean
+  contact_ask_enabled: boolean
+  outreach_enabled: boolean
+  shadow_mode: boolean
+  intro_text: string
+  sms_enabled: boolean
+  sms_sender: string
+  max_nudges_per_session: number
+  contact_ask_cooldown_days: number
+}
+
+export interface CareMockSession {
+  ok: boolean
+  session_id: string
+  profile_id: number
+  thread_id: number
+  chat_id: string
+  token: string
+  deep_link: string
+}
+
+export interface CareContactView {
+  channel: string
+  value: string
+  normalized: string
+  status: string
+  source: string
+  verified_at: string
+}
+
+export interface CareConsentState {
+  profile_storage: boolean
+  care_messaging: Record<string, boolean>
+}
+
+export interface CareProfileSummary {
+  id: number
+  name: string
+  role: string
+  status: string
+  preferred_channel: string
+  last_activity_at: string
+  contact_asked_at: string
+  paused_until: string
+  card_version: number
+  summary: string
+  digest: string
+  channels: string[]
+  contacts: CareContactView[]
+  consent_state: CareConsentState
+}
+
+export interface CareConsentEvent {
+  scope: string
+  channel: string
+  granted: boolean
+  source: string
+  text_version: string
+  created_at: string
+  revoked_at: string
+}
+
+export interface CareProfileDetail extends CareProfileSummary {
+  consents: CareConsentEvent[]
+}
+
+export interface CareProfileList {
+  items: CareProfileSummary[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface SessionDeliverySummary {
+  last_status: string
+  failed_count: number
+  last_kind: string
+}
+
 export interface SessionSummary {
   session_id: string
   created_at: string
   updated_at: string
   preview: string
   message_count: number
+  channels: string[]
+  last_channel: string
+  delivery: SessionDeliverySummary
 }
 
 export interface SessionList {
@@ -188,11 +286,22 @@ export interface SessionList {
   next_before: string | null
 }
 
+export interface SessionDelivery {
+  status: string
+  kind: string
+  external_message_id: string
+  error: string
+  care_message_id: number | null
+}
+
 export interface SessionTranscriptMessage {
+  id: number
   role: string
   content: string
   sources: { index?: number; title?: string; url?: string | null }[]
   created_at: string
+  channel: string
+  delivery: SessionDelivery
 }
 
 export interface SessionTranscript {
@@ -200,6 +309,8 @@ export interface SessionTranscript {
   created_at: string
   updated_at: string
   topic: string
+  channels: string[]
+  profile_id: number | null
   messages: SessionTranscriptMessage[]
 }
 
@@ -251,6 +362,19 @@ export interface PlatformTenant {
   anomalies: string[]
 }
 
+export interface OnboardingLead {
+  id: number
+  name: string
+  phone: string
+  email: string
+  step: string
+  email_verified_at: string
+  created_at: string
+  expired: boolean
+  sandbox_grants: number
+  last_sandbox_at: string
+}
+
 export const platformApi = {
   login: (username: string, password: string) =>
     platformRequest<{ username: string }>('/login', json('POST', { username, password })),
@@ -259,6 +383,12 @@ export const platformApi = {
   reject: (id: number) => platformRequest<{ status: string }>(`/tenants/${id}/reject`, { method: 'POST' }),
   setEnabled: (id: number, enabled: boolean) =>
     platformRequest<{ status: string }>(`/tenants/${id}/enabled`, json('POST', { enabled })),
+  onboarding: () => platformRequest<{ items: OnboardingLead[] }>('/onboarding'),
+  sendSandbox: (id: number) =>
+    platformRequest<{ status: string; email: string; sandbox_admin_url: string; index_ready: boolean }>(
+      `/onboarding/${id}/sandbox`,
+      { method: 'POST' },
+    ),
   gigachat: () =>
     platformRequest<{
       model: string

@@ -17,22 +17,35 @@ from apps.api.app.config import settings
 from apps.api.app.deps import (
     drop_tenant_pipeline,
     get_admin_auth,
+    get_dialogue_store,
+    get_embeddings,
     get_mailer,
     get_platform_store,
     platform_db_path,
+    reset_tenant_runtime,
 )
 from apps.api.app.deps import _data_root
 from packages.integrations.gigachat.client import GigaChatApiError, get_gigachat_client
-from packages.integrations.mailtrap import MailtrapError, MailtrapMailer
+from packages.integrations.mailtrap import MailAttachment, MailtrapError, MailtrapMailer
+from packages.integrations.mailtrap.emails import (
+    confirm_email_html,
+    confirm_email_text,
+    sandbox_access_html,
+    sandbox_access_text,
+)
 from packages.platform.anomalies import anomaly_reasons
 from packages.platform.context import scope_var
 from packages.platform.host import RequestScope
 from packages.platform.layout import layout_for
+from packages.platform.sandbox import ensure_sandbox_index, generate_sandbox_password, reset_sandbox_files
+from packages.platform.sandbox_pdf import SandboxPdfError, build_sandbox_guide_pdf
 from packages.platform.store import (
     EmailTakenError,
     InvalidSlugError,
+    OnboardingLead,
     PlatformError,
     PlatformStore,
+    SANDBOX_SLUG,
     SlugTakenError,
     TenantNotFoundError,
 )
@@ -198,15 +211,15 @@ def register(
     except (EmailTakenError, PlatformError) as exc:
         raise _signup_error(exc) from exc
     link = _onboarding_link(request, issued.token)
-    text = (
-        "Здравствуйте.\n\n"
-        "Чтобы продолжить заявку на Спутник, откройте ссылку. "
-        "Она действует 24 часа, и её можно открыть снова, пока заявка не отправлена:\n\n"
-        f"{link}\n\n"
-        "Если вы не оставляли заявку, ничего делать не нужно.\n"
-    )
+    text = confirm_email_text(org_name=payload.name, confirm_url=link)
+    html = confirm_email_html(org_name=payload.name, confirm_url=link)
     try:
-        mailer.send(to_email=issued.email, subject="Продолжить заявку на Спутник", text=text)
+        mailer.send(
+            to_email=issued.email,
+            subject="Подтвердите Email — заявка на «Спутник»",
+            text=text,
+            html=html,
+        )
     except MailtrapError as exc:
         store.cancel_signup(issued.token)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
@@ -371,6 +384,104 @@ def set_enabled(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     drop_tenant_pipeline(updated.id)
     return {"status": updated.status}
+
+
+def _lead_payload(lead: OnboardingLead) -> dict:
+    return {
+        "id": lead.signup_id,
+        "name": lead.name,
+        "phone": lead.phone,
+        "email": lead.email,
+        "step": lead.step,
+        "email_verified_at": lead.email_verified_at,
+        "created_at": lead.created_at,
+        "expired": lead.expired,
+        "sandbox_grants": lead.sandbox_grants,
+        "last_sandbox_at": lead.last_sandbox_at,
+    }
+
+
+@router.get("/onboarding", dependencies=[Depends(require_operator)])
+def onboarding_list(store: PlatformStore = Depends(get_platform_store)) -> dict:
+    """Applications with a confirmed email that have not finished onboarding."""
+    return {"items": [_lead_payload(lead) for lead in store.list_onboarding()]}
+
+
+@router.post("/onboarding/{signup_id}/sandbox", dependencies=[Depends(require_operator)])
+def send_sandbox(
+    signup_id: int,
+    store: PlatformStore = Depends(get_platform_store),
+    mailer: MailtrapMailer = Depends(get_mailer),
+) -> dict:
+    """Reset the ognivo sandbox, issue credentials and mail them with the PDF guide."""
+    lead = store.get_onboarding_lead(signup_id)
+    if lead is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена или онбординг завершён")
+    if not mailer.configured:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Отправка писем не настроена")
+    password = generate_sandbox_password()
+    layout = layout_for(Path(_data_root()), SANDBOX_SLUG)
+    try:
+        issued = store.reset_sandbox(
+            signup_id=signup_id,
+            prompt_path=str(layout.prompt_file),
+            password=password,
+        )
+    except PlatformError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    tenant = store.get(issued.tenant_id)
+    if tenant is None:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Песочница не найдена после сброса")
+    reset_sandbox_files(layout)
+    reset_tenant_runtime(tenant.id, tenant.collection_name)
+    get_dialogue_store().reset_tenant(tenant.id)
+    from apps.api.app.deps import get_care_store
+
+    get_care_store().reset_tenant(tenant.id)
+    index_ready = ensure_sandbox_index(
+        chroma_dir=os.getenv("CHROMA_PERSIST_DIR", "./data/chroma"),
+        collection_name=tenant.collection_name,
+        layout=layout,
+        embeddings_factory=get_embeddings,
+    )
+    base = settings.sandbox_base_url.rstrip("/")
+    site_url = f"{base}/"
+    admin_url = f"{base}/admin/"
+    text = sandbox_access_text(email=issued.email, password=password, site_url=site_url, admin_url=admin_url)
+    html = sandbox_access_html(email=issued.email, password=password, site_url=site_url, admin_url=admin_url)
+    try:
+        pdf = build_sandbox_guide_pdf(
+            email=issued.email,
+            password=password,
+            site_url=site_url,
+            admin_url=admin_url,
+        )
+    except SandboxPdfError as exc:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+    try:
+        mailer.send(
+            to_email=issued.email,
+            subject="Песочница «Спутник» — доступ к ИИ-ассистенту",
+            text=text,
+            html=html,
+            attachments=[
+                MailAttachment(
+                    filename="Sputnik-instrukciya-po-nastroyke.pdf",
+                    content=pdf,
+                    mimetype="application/pdf",
+                )
+            ],
+        )
+    except MailtrapError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return {
+        "status": "sent",
+        "email": issued.email,
+        "sandbox_slug": issued.slug,
+        "sandbox_admin_url": admin_url,
+        "sandbox_site_url": site_url,
+        "index_ready": index_ready,
+    }
 
 
 @router.get("/gigachat", dependencies=[Depends(require_operator)])

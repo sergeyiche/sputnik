@@ -24,10 +24,16 @@ def mailer() -> RecordingMailer:
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mailer: RecordingMailer):
+    from apps.api.app.api.routes import platform as platform_routes
+
     monkeypatch.setattr(settings, "platform_db_path", str(tmp_path / "platform.db"))
     monkeypatch.setattr(settings, "data_root", str(tmp_path))
     monkeypatch.setattr(settings, "platform_base_domain", "spootnik.ru")
     monkeypatch.setattr(settings, "password_reset_ttl_minutes", 60)
+    # Форма заявки лимитируется в памяти по IP; между модулями тестов счётчик
+    # остаётся, поэтому каждый тест начинает с чистого окна.
+    platform_routes._signup_hits.clear()
+    monkeypatch.setattr(platform_routes, "_SIGNUP_MAX_PER_HOUR", 10_000)
     deps.reset_platform_store()
     clear_password_reset_throttle()
     auth = AdminAuthService("admin", "secret")

@@ -4,6 +4,35 @@ import { api, type SessionSummary, type SessionTranscript } from '../api'
 import { formatDate } from '../format'
 import { adminRoute, navigate } from '../router'
 
+type ChannelFilter = 'all' | 'widget' | 'max' | 'sms'
+
+const CHANNEL_LABELS: Record<string, string> = {
+  widget: 'Виджет',
+  max: 'MAX',
+  sms: 'SMS',
+  email: 'Email',
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  stored: 'сохранено',
+  received: 'входящее',
+  queued: 'в очереди',
+  sent: 'отправлено',
+  delivered: 'доставлено',
+  failed: 'ошибка',
+  shadow: 'тень',
+  mock_sent: 'mock',
+}
+
+const KIND_LABELS: Record<string, string> = {
+  nudge: 'возврат к теме',
+  contact_ask: 'просьба контакта',
+  outreach: 'инициация',
+  invite: 'приглашение',
+  dialog: '',
+  system: 'система',
+}
+
 const items = ref<SessionSummary[]>([])
 const nextBefore = ref<string | null>(null)
 const selectedId = computed(() => adminRoute.sessionId)
@@ -11,6 +40,7 @@ const transcript = ref<SessionTranscript | null>(null)
 const loadingList = ref(false)
 const loadingTranscript = ref(false)
 const error = ref('')
+const channelFilter = ref<ChannelFilter>('all')
 
 let disposed = false
 let transcriptRequest = 0
@@ -42,6 +72,12 @@ watch(
   { immediate: true },
 )
 
+watch(channelFilter, () => {
+  items.value = []
+  nextBefore.value = null
+  void loadList()
+})
+
 onMounted(() => {
   void loadList()
 })
@@ -55,7 +91,8 @@ async function loadList(before?: string) {
   loadingList.value = true
   error.value = ''
   try {
-    const page = await api.sessions(before)
+    const channel = channelFilter.value === 'all' ? undefined : channelFilter.value
+    const page = await api.sessions(before, channel)
     if (disposed) return
     items.value = before ? [...items.value, ...page.items] : page.items
     nextBefore.value = page.next_before
@@ -81,14 +118,53 @@ function selectSession(id: string) {
 function sourceTitle(source: { title?: string; index?: number }): string {
   return source.title || (source.index ? `Документ ${source.index}` : 'Документ')
 }
+
+function channelLabel(channel: string): string {
+  return CHANNEL_LABELS[channel] || channel
+}
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] || status
+}
+
+function kindLabel(kind: string): string {
+  return KIND_LABELS[kind] || kind
+}
+
+function statusClass(status: string): string {
+  if (status === 'failed') return 'badge--error'
+  if (status === 'shadow' || status === 'mock_sent') return 'badge--muted'
+  if (status === 'queued' || status === 'stored') return 'badge--warning'
+  if (status === 'sent' || status === 'delivered' || status === 'received') return 'badge--ok'
+  return 'badge--muted'
+}
+
+function channelsOf(item: SessionSummary): string[] {
+  return item.channels?.length ? item.channels : [item.last_channel || 'widget']
+}
 </script>
 
 <template>
   <div class="sessions">
     <p class="hint">
-      Переписка виджета сохраняется без срока давности. Здесь её можно читать, чтобы разбирать ответы и инциденты.
+      Здесь видны диалоги всех каналов: виджет, MAX и SMS. У каждого сообщения указан канал и статус
+      доставки; ошибки и shadow-сообщения видны отдельно.
     </p>
     <p v-if="error" class="err">{{ error }}</p>
+
+    <div class="filters" role="group" aria-label="Фильтр по каналу">
+      <button
+        v-for="filter in (['all', 'widget', 'max', 'sms'] as ChannelFilter[])"
+        :key="filter"
+        type="button"
+        class="filter"
+        :class="{ 'is-active': channelFilter === filter }"
+        @click="channelFilter = filter"
+      >
+        {{ filter === 'all' ? 'Все' : channelLabel(filter) }}
+      </button>
+    </div>
+
     <div class="board">
       <aside class="list card">
         <p v-if="!items.length && !loadingList" class="empty">Диалогов пока нет</p>
@@ -100,6 +176,19 @@ function sourceTitle(source: { title?: string; index?: number }): string {
           :class="{ 'is-active': item.session_id === selectedId }"
           @click="selectSession(item.session_id)"
         >
+          <span class="list__channels">
+            <span
+              v-for="channel in channelsOf(item)"
+              :key="channel"
+              class="badge"
+              :class="`badge--${channel}`"
+            >
+              {{ channelLabel(channel) }}
+            </span>
+            <span v-if="item.delivery?.failed_count" class="badge badge--error">
+              {{ item.delivery.failed_count }} ошибка
+            </span>
+          </span>
           <span class="list__preview">{{ item.preview }}</span>
           <span class="list__meta">{{ formatDate(item.updated_at) }} · {{ item.message_count }}</span>
         </button>
@@ -118,15 +207,45 @@ function sourceTitle(source: { title?: string; index?: number }): string {
         <p v-if="loadingTranscript" class="empty">Загрузка…</p>
         <p v-else-if="!transcript" class="empty">Выберите диалог</p>
         <template v-else>
-          <p v-if="transcript.topic" class="topic">Тема: {{ transcript.topic }}</p>
+          <div class="thread__head">
+            <p v-if="transcript.topic" class="topic">Тема: {{ transcript.topic }}</p>
+            <div class="thread__meta">
+              <span
+                v-for="channel in transcript.channels"
+                :key="channel"
+                class="badge"
+                :class="`badge--${channel}`"
+              >
+                {{ channelLabel(channel) }}
+              </span>
+              <span v-if="transcript.profile_id" class="thread__profile">
+                Профиль #{{ transcript.profile_id }}
+              </span>
+            </div>
+          </div>
           <article
             v-for="(message, index) in transcript.messages"
-            :key="`${message.created_at}-${index}`"
+            :key="`${message.id || message.created_at}-${index}`"
             class="turn"
             :class="`turn--${message.role}`"
           >
-            <header>{{ message.role === 'user' ? 'Пользователь' : 'Ассистент' }}</header>
+            <header>
+              <span>{{ message.role === 'user' ? 'Пользователь' : 'Ассистент' }}</span>
+              <span class="badge" :class="`badge--${message.channel}`">
+                {{ channelLabel(message.channel) }}
+              </span>
+              <span class="badge" :class="statusClass(message.delivery.status)">
+                {{ statusLabel(message.delivery.status) }}
+              </span>
+              <span v-if="kindLabel(message.delivery.kind)" class="badge badge--kind">
+                {{ kindLabel(message.delivery.kind) }}
+              </span>
+              <time>{{ formatDate(message.created_at) }}</time>
+            </header>
             <p>{{ message.content }}</p>
+            <p v-if="message.delivery.error" class="turn__error">
+              {{ message.delivery.error }}
+            </p>
             <ul v-if="message.sources.length">
               <li v-for="source in message.sources" :key="`${source.index}-${source.title}`">
                 {{ sourceTitle(source) }}
@@ -154,6 +273,28 @@ function sourceTitle(source: { title?: string; index?: number }): string {
 .err {
   margin: 0;
   color: var(--danger);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.filter.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
 }
 
 .board {
@@ -191,6 +332,15 @@ function sourceTitle(source: { title?: string; index?: number }): string {
   background: var(--brand-soft);
 }
 
+.list__channels,
+.thread__meta,
+.turn header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .list__preview {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -198,7 +348,9 @@ function sourceTitle(source: { title?: string; index?: number }): string {
 }
 
 .list__meta,
-.topic {
+.topic,
+.thread__profile,
+.turn time {
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -213,8 +365,67 @@ function sourceTitle(source: { title?: string; index?: number }): string {
   padding: 16px;
 }
 
+.thread__head {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
 .topic {
   margin: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.badge--widget {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.badge--max {
+  background: #e8f7ee;
+  color: #166534;
+}
+
+.badge--sms {
+  background: #fff7e6;
+  color: #92400e;
+}
+
+.badge--ok {
+  background: #e8f7ee;
+  color: #166534;
+}
+
+.badge--warning {
+  background: #fff7e6;
+  color: #92400e;
+}
+
+.badge--error {
+  background: #fdecec;
+  color: #b91c1c;
+}
+
+.badge--muted {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.badge--kind {
+  background: #f3e8ff;
+  color: #6b21a8;
 }
 
 .turn {
@@ -237,6 +448,11 @@ function sourceTitle(source: { title?: string; index?: number }): string {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg);
+}
+
+.turn__error {
+  color: var(--danger);
+  font-size: 0.85rem;
 }
 
 .turn ul {

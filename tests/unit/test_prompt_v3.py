@@ -21,3 +21,12 @@ def test_long_answer_prompt_does_not_conflict_with_short_format() -> None:
     assert "пиши лаконично" not in text.casefold()
     assert "не заканчивай каждый ответ вопросом" not in text.casefold()
     assert "если вопрос простой" in text.casefold()
+
+
+def test_sport_projects_are_not_confused_with_dofami() -> None:
+    """The shipped prompt must not pair the creative club with sport."""
+    text = Path("config/parkinson_prompt_v3.md").read_text(encoding="utf-8")
+    assert "«Реабилитация онлайн»" in text
+    assert "«Игры Паркинсона»" in text
+    assert "Не называй творческий клуб «ДО-ФА-МИ» спортивным" in text
+    assert "клуб «До-Фа-Ми» и др." not in text

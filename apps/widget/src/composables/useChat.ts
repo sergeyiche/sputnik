@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 
 export interface ChatSource {
   index: number
@@ -10,10 +10,14 @@ export interface ChatSource {
 
 export interface ChatMessage {
   id: string
+  serverId?: number
   role: 'user' | 'assistant'
   content: string
   streaming?: boolean
   sources?: ChatSource[]
+  channel?: string
+  careKind?: string
+  deliveryStatus?: string
 }
 
 export interface UseChatOptions {
@@ -74,6 +78,9 @@ export function useChat(options: UseChatOptions) {
   const suggestionCount = options.suggestionCount ?? 3
   let historyToken = 0
   let suggestionToken = 0
+  let afterId = 0
+  let careTimer: ReturnType<typeof setInterval> | undefined
+  let carePolling = false
 
   function apiBase(): string {
     return resolveApiUrl(options.apiUrl)
@@ -81,6 +88,12 @@ export function useChat(options: UseChatOptions) {
 
   function sourceUrl(path: string): string {
     return /^https?:\/\//i.test(path) ? path : `${apiBase()}${path}`
+  }
+
+  function startSuggestionsIfEmpty() {
+    if (isOpen.value && !restoring.value && !messages.value.length && !suggestions.value.length) {
+      loadStarterSuggestions()
+    }
   }
 
   async function loadStarterSuggestions() {
@@ -102,28 +115,56 @@ export function useChat(options: UseChatOptions) {
     }
   }
 
-  function showSuggestionsIfEmpty() {
-    if (isOpen.value && !restoring.value && !messages.value.length && !suggestions.value.length) {
-      loadStarterSuggestions()
-    }
-  }
-
   function toggle() {
     isOpen.value = !isOpen.value
-    showSuggestionsIfEmpty()
+    if (isOpen.value) {
+      startCare()
+      startSuggestionsIfEmpty()
+    } else {
+      stopCare()
+    }
   }
 
   function open() {
     isOpen.value = true
-    showSuggestionsIfEmpty()
+    startCare()
+    startSuggestionsIfEmpty()
   }
 
   function close() {
     isOpen.value = false
+    stopCare()
   }
 
   function rememberSession(id: unknown) {
     if (typeof id === 'string' && id) localStorage.setItem(SESSION_KEY, id)
+  }
+
+  function seenServerId(id: number | undefined): boolean {
+    return typeof id === 'number' && messages.value.some((item) => item.serverId === id)
+  }
+
+  function appendServerMessage(item: {
+    id?: number
+    role?: string
+    content?: unknown
+    sources?: ChatSource[]
+    channel?: string
+    care_kind?: string
+    delivery_status?: string
+  }) {
+    if ((item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return
+    if (seenServerId(item.id)) return
+    messages.value.push({
+      id: item.id ? `srv-${item.id}` : generateId(),
+      serverId: item.id,
+      role: item.role,
+      content: item.content,
+      sources: Array.isArray(item.sources) ? item.sources : [],
+      channel: item.channel || 'widget',
+      careKind: item.care_kind || '',
+      deliveryStatus: item.delivery_status || '',
+    })
   }
 
   function clearChat() {
@@ -132,9 +173,11 @@ export function useChat(options: UseChatOptions) {
     messages.value = []
     error.value = null
     restoring.value = false
+    afterId = 0
     localStorage.setItem(SESSION_KEY, newSessionId())
     suggestions.value = []
     loadStarterSuggestions()
+    if (isOpen.value) startCare()
   }
 
   async function loadHistory() {
@@ -157,21 +200,111 @@ export function useChat(options: UseChatOptions) {
           (item: { role?: string; content?: unknown }) =>
             (item?.role === 'user' || item?.role === 'assistant') && typeof item.content === 'string',
         )
-        .map((item: { role: 'user' | 'assistant'; content: string; sources?: ChatSource[] }) => ({
-          id: generateId(),
+        .map((item: {
+          id?: number
+          role: 'user' | 'assistant'
+          content: string
+          sources?: ChatSource[]
+          channel?: string
+        }) => ({
+          id: item.id ? `srv-${item.id}` : generateId(),
+          serverId: item.id,
           role: item.role,
           content: item.content,
           sources: Array.isArray(item.sources) ? item.sources : [],
+          channel: item.channel || 'widget',
         }))
+      afterId = messages.value.reduce((max, item) => Math.max(max, item.serverId || 0), 0)
     } catch {
       /* the panel stays empty and the next message starts from what the server still has */
     } finally {
       if (token === historyToken) {
         restoring.value = false
-        showSuggestionsIfEmpty()
+        startSuggestionsIfEmpty()
       }
     }
   }
+
+  async function sendPresence(open: boolean, visible: boolean, typing = false) {
+    try {
+      await fetch(`${apiBase()}/v1/care/presence`, {
+        method: 'POST',
+        credentials: 'omit',
+        keepalive: true,
+        headers: sessionHeaders(true),
+        body: JSON.stringify({ open, visible, typing }),
+      })
+    } catch {
+      /* presence is best-effort */
+    }
+  }
+
+  async function pollCare() {
+    if (!isOpen.value || carePolling || isLoading.value || restoring.value || document.visibilityState === 'hidden') return
+    carePolling = true
+    try {
+      const response = await fetch(`${apiBase()}/v1/care/poll?after_id=${afterId}`, {
+        credentials: 'omit',
+        headers: sessionHeaders(false),
+      })
+      if (!response.ok) return
+      const data = await response.json()
+      const items = Array.isArray(data?.messages) ? data.messages : []
+      for (const item of items) appendServerMessage(item)
+      const next = Number(data?.last_message_id)
+      if (Number.isFinite(next) && next > afterId) afterId = next
+    } catch {
+      /* polling is best-effort */
+    } finally {
+      carePolling = false
+    }
+  }
+
+  function startCare() {
+    if (careTimer) return
+    void sendPresence(true, true)
+    void pollCare()
+    careTimer = setInterval(() => {
+      if (!isOpen.value || document.visibilityState === 'hidden') {
+        void sendPresence(false, false)
+        return
+      }
+      void sendPresence(true, true)
+      void pollCare()
+    }, 5000)
+  }
+
+  function stopCare() {
+    if (careTimer) {
+      clearInterval(careTimer)
+      careTimer = undefined
+    }
+    void sendPresence(false, false)
+  }
+
+  function onVisibilityChange() {
+    if (!isOpen.value) return
+    const visible = document.visibilityState === 'visible'
+    void sendPresence(visible, visible)
+    if (visible) {
+      void pollCare()
+    }
+  }
+
+  function onBeforeUnload() {
+    void sendPresence(false, false)
+  }
+
+  onMounted(() => {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('beforeunload', onBeforeUnload)
+  })
+
+  onUnmounted(() => {
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+    window.removeEventListener('beforeunload', onBeforeUnload)
+    stopCare()
+  })
 
   const historyReady = loadHistory()
 
@@ -189,6 +322,7 @@ export function useChat(options: UseChatOptions) {
       id: generateId(),
       role: 'user',
       content: trimmed,
+      channel: 'widget',
     }
     messages.value.push(userMsg)
 
@@ -197,6 +331,7 @@ export function useChat(options: UseChatOptions) {
       role: 'assistant',
       content: '',
       streaming: true,
+      channel: 'widget',
     }
     messages.value.push(assistantMsg)
 
@@ -225,6 +360,8 @@ export function useChat(options: UseChatOptions) {
       assistantMsg.content = data.answer || 'Пустой ответ от сервера.'
       assistantMsg.sources = Array.isArray(data.sources) ? data.sources : []
       assistantMsg.streaming = false
+      const lastId = Number(data?.last_message_id)
+      if (Number.isFinite(lastId) && lastId > afterId) afterId = lastId
       const next = Array.isArray(data.suggestions) ? data.suggestions : []
       suggestions.value = next
         .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)

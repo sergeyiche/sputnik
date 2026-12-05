@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from apps.api.app.config import settings
 from apps.api.app.deps import (
     get_admin_auth,
+    get_care_store,
     get_dialogue_store,
     get_ingest_runner,
     get_knowledge_files_service,
@@ -30,6 +31,7 @@ from apps.api.app.tenant_sessions import drop_for_tenant
 from apps.api.app.tenant_sessions import issue as issue_tenant_session
 from apps.api.app.tenant_sessions import tenant_id_for
 from packages.integrations.mailtrap import MailtrapError, MailtrapMailer
+from packages.integrations.mailtrap.emails import password_reset_html, password_reset_text
 from packages.dialogue.store import DialogueStore
 from packages.platform.context import scope_var, tenant_var
 from packages.platform.emails import valid_email
@@ -280,15 +282,15 @@ def forgot_password(
         return MessageResponse(detail=_forgot_detail())
     minutes = settings.password_reset_ttl_minutes
     link = _reset_link(request, tenant.slug, issued.token)
-    text = (
-        "Здравствуйте.\n\n"
-        "Чтобы задать новый пароль кабинета Спутник, откройте ссылку "
-        f"(она действует {minutes} мин.):\n\n"
-        f"{link}\n\n"
-        "Если вы не запрашивали восстановление, ничего делать не нужно.\n"
-    )
+    text = password_reset_text(minutes=minutes, reset_url=link)
+    html = password_reset_html(minutes=minutes, reset_url=link)
     try:
-        mailer.send(to_email=issued.email, subject="Восстановление пароля кабинета Спутник", text=text)
+        mailer.send(
+            to_email=issued.email,
+            subject="Восстановление пароля кабинета Спутник",
+            text=text,
+            html=html,
+        )
     except MailtrapError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     return MessageResponse(detail=_forgot_detail())
@@ -857,9 +859,18 @@ def _valid_session_id(value: str) -> bool:
 def list_sessions(
     limit: int = Query(default=30, ge=1, le=100),
     before: str | None = Query(default=None, max_length=160),
+    channel: str | None = Query(default=None, max_length=20),
     store: DialogueStore = Depends(get_dialogue_store),
+    care=Depends(get_care_store),
 ) -> dict:
-    items, next_before = store.list_sessions(tenant_id=_dialogue_tenant_id(), limit=limit, before=before)
+    tenant_id = _dialogue_tenant_id()
+    items, next_before = store.list_sessions(
+        tenant_id=tenant_id,
+        limit=limit,
+        before=before,
+        channel=channel,
+    )
+    summary = care.delivery_summary([item.session_id for item in items], tenant_id=tenant_id) if tenant_id else {}
     return {
         "items": [
             {
@@ -868,6 +879,9 @@ def list_sessions(
                 "updated_at": item.updated_at,
                 "preview": item.preview,
                 "message_count": item.message_count,
+                "channels": item.channels,
+                "last_channel": item.last_channel,
+                "delivery": summary.get(item.session_id, {"last_status": "", "failed_count": 0, "last_kind": ""}),
             }
             for item in items
         ],
@@ -876,24 +890,282 @@ def list_sessions(
 
 
 @router.get("/sessions/{session_id}", dependencies=[Depends(require_admin)])
-def read_session(session_id: str, store: DialogueStore = Depends(get_dialogue_store)) -> dict:
+def read_session(
+    session_id: str,
+    store: DialogueStore = Depends(get_dialogue_store),
+    care=Depends(get_care_store),
+) -> dict:
     if not _valid_session_id(session_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Диалог не найден")
-    found = store.get(session_id, tenant_id=_dialogue_tenant_id())
+    tenant_id = _dialogue_tenant_id()
+    found = store.get(session_id, tenant_id=tenant_id)
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Диалог не найден")
+    delivery = care.delivery_for_session(session_id, tenant_id=tenant_id) if tenant_id else {}
+    profile = care.profile_for_session(session_id, tenant_id=tenant_id) if tenant_id else None
+    messages = []
+    for item in found.messages:
+        info = delivery.get(item.id)
+        messages.append(
+            {
+                "id": item.id,
+                "role": item.role,
+                "content": item.content,
+                "sources": item.sources,
+                "created_at": item.created_at,
+                "channel": item.channel,
+                "delivery": {
+                    "status": info.status if info else ("delivered" if item.role == "assistant" else "received"),
+                    "kind": info.kind if info else "dialog",
+                    "external_message_id": info.external_message_id if info else "",
+                    "error": info.error if info else "",
+                    "care_message_id": info.care_message_id if info else None,
+                },
+            }
+        )
     return {
         "session_id": found.session_id,
         "created_at": found.created_at,
         "updated_at": found.updated_at,
         "topic": found.topic,
-        "messages": [
-            {
-                "role": item.role,
-                "content": item.content,
-                "sources": item.sources,
-                "created_at": item.created_at,
-            }
-            for item in found.messages
+        "channels": [
+            channel
+            for channel in ("widget", "max", "sms", "email")
+            if any(item.channel == channel for item in found.messages)
         ],
+        "profile_id": profile.id if profile else None,
+        "messages": messages,
     }
+
+
+# --- care settings -------------------------------------------------------
+
+
+class CareSettingsPatch(BaseModel):
+    enabled: bool | None = None
+    nudge_enabled: bool | None = None
+    contact_ask_enabled: bool | None = None
+    outreach_enabled: bool | None = None
+    shadow_mode: bool | None = None
+    intro_text: str | None = Field(default=None, max_length=300)
+    sms_enabled: bool | None = None
+    sms_sender: str | None = Field(default=None, max_length=64)
+    max_nudges_per_session: int | None = Field(default=None, ge=1, le=10)
+    contact_ask_cooldown_days: int | None = Field(default=None, ge=0, le=90)
+
+
+def _care_tenant_id() -> int:
+    tenant_id = _dialogue_tenant_id()
+    if tenant_id is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Настройки «Заботы» доступны в кабинете организации")
+    return tenant_id
+
+
+def _care_settings_payload(tenant_id: int, care) -> dict:
+    item = care.settings_for(tenant_id)
+    from packages.care.models import DEFAULT_INTRO
+
+    return {
+        "enabled": item.enabled,
+        "nudge_enabled": item.nudge_enabled,
+        "contact_ask_enabled": item.contact_ask_enabled,
+        "outreach_enabled": item.outreach_enabled,
+        "shadow_mode": item.shadow_mode,
+        "intro_text": item.intro_text or DEFAULT_INTRO,
+        "sms_enabled": item.sms_enabled,
+        "sms_sender": item.sms_sender,
+        "max_nudges_per_session": item.max_nudges_per_session,
+        "contact_ask_cooldown_days": item.contact_ask_cooldown_days,
+    }
+
+
+@router.get("/care/settings", dependencies=[Depends(require_admin)])
+def care_settings(care=Depends(get_care_store)) -> dict:
+    return _care_settings_payload(_care_tenant_id(), care)
+
+
+@router.patch("/care/settings", dependencies=[Depends(require_admin)])
+def patch_care_settings(body: CareSettingsPatch, care=Depends(get_care_store)) -> dict:
+    tenant_id = _care_tenant_id()
+    care.update_settings(tenant_id, **body.model_dump(exclude_none=True))
+    return _care_settings_payload(tenant_id, care)
+
+
+@router.post("/care/mock/start", dependencies=[Depends(require_admin)])
+def care_mock_start(
+    dialogue: DialogueStore = Depends(get_dialogue_store),
+    care=Depends(get_care_store),
+) -> dict:
+    if not settings.care_dev_mode:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    tenant_id = _care_tenant_id()
+    from apps.api.app.api.routes.care import _bind_started
+    from uuid import uuid4
+
+    profile = care.create_profile(tenant_id, name="Тестовый пользователь", role="patient")
+    session_id = f"mock-{tenant_id}-{uuid4().hex[:12]}"
+    dialogue.record_user_message(
+        session_id,
+        tenant_id=tenant_id,
+        text="Здравствуйте! Хочу спросить про упражнения.",
+        channel="widget",
+        topic="упражнения",
+    )
+    care.link_session(profile.id, session_id, tenant_id=tenant_id, linked_by="mock")
+    token = care.create_link_token(
+        tenant_id=tenant_id,
+        profile_id=profile.id,
+        channel="max",
+        session_id=session_id,
+    )
+    chat_id = f"mock-{tenant_id}-{uuid4().hex[:8]}"
+    bound = _bind_started(token=token, user_id=chat_id, chat_id=chat_id, dialogue=dialogue, care=care)
+    username = settings.max_bot_username or "mock_bot"
+    return {
+        **bound,
+        "chat_id": chat_id,
+        "token": token,
+        "deep_link": f"https://max.ru/{username}?start={token}",
+    }
+
+
+@router.post("/care/mock/message", dependencies=[Depends(require_admin)])
+def care_mock_message(
+    body: dict,
+    dialogue: DialogueStore = Depends(get_dialogue_store),
+    care=Depends(get_care_store),
+) -> dict:
+    if not settings.care_dev_mode:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    from apps.api.app.api.routes.care import mock_message
+
+    return mock_message(
+        body=body,
+        dialogue=dialogue,
+        care=care,
+        tenant_id=_care_tenant_id(),
+    )
+
+
+# --- care profiles -------------------------------------------------------
+
+
+def _mask_contact(value: str, channel: str) -> str:
+    import re
+
+    text = (value or "").strip()
+    if not text:
+        return "—"
+    if channel == "phone":
+        digits = re.sub(r"\D", "", text)
+        if len(digits) >= 4:
+            return f"+7 *** ***-**-{digits[-2:]}"
+        return "***"
+    if channel == "email":
+        local, _, domain = text.partition("@")
+        return f"{local[:1]}***@{domain}" if domain else "***"
+    if channel == "max":
+        handle = text.lstrip("@")
+        return f"@{handle[:2]}***" if handle else "—"
+    return "***"
+
+
+def _care_profile_payload(profile, care, *, reveal: bool) -> dict:
+    import json
+
+    from packages.care.profile import build_digest
+
+    contacts = care.contact_for_profile(profile.id, tenant_id=profile.tenant_id)
+    consents = care.consents_for_profile(profile.id, tenant_id=profile.tenant_id)
+    latest: dict[tuple[str, str], bool] = {}
+    for item in consents:
+        key = (item.scope, item.channel or "")
+        if key not in latest:
+            latest[key] = bool(item.granted and not item.revoked_at)
+    consent_state = {
+        "profile_storage": latest.get(("profile_storage", ""), False),
+        "care_messaging": {
+            channel: latest.get(("care_messaging", channel), False)
+            for channel in ("max", "sms", "email")
+        },
+    }
+    channels = []
+    for item in contacts:
+        if item.channel not in channels:
+            channels.append(item.channel)
+    try:
+        card = json.loads(profile.card_json or "{}")
+    except json.JSONDecodeError:
+        card = {}
+    summary = ""
+    if isinstance(card, dict):
+        case = card.get("case")
+        if isinstance(case, dict):
+            summary = str(case.get("summary") or "")
+    facts = care.profile_facts(profile.id, tenant_id=profile.tenant_id)
+    digest = build_digest(profile.card_json, facts)
+    payload = {
+        "id": profile.id,
+        "name": profile.name or "",
+        "role": profile.role,
+        "status": profile.status,
+        "preferred_channel": profile.preferred_channel,
+        "last_activity_at": profile.last_activity_at,
+        "contact_asked_at": profile.contact_asked_at,
+        "paused_until": profile.paused_until,
+        "card_version": profile.card_version,
+        "summary": summary[:400],
+        "digest": digest,
+        "channels": channels,
+        "contacts": [
+            {
+                "channel": item.channel,
+                "value": item.value if reveal else _mask_contact(item.value, item.channel),
+                "normalized": item.normalized if reveal else _mask_contact(item.normalized, item.channel),
+                "status": item.status,
+                "source": item.source,
+                "verified_at": item.verified_at,
+            }
+            for item in contacts
+        ],
+        "consent_state": consent_state,
+    }
+    if reveal:
+        payload["consents"] = [
+            {
+                "scope": item.scope,
+                "channel": item.channel,
+                "granted": item.granted,
+                "source": item.source,
+                "text_version": item.text_version,
+                "created_at": item.created_at,
+                "revoked_at": item.revoked_at,
+            }
+            for item in consents
+        ]
+    return payload
+
+
+@router.get("/care/profiles", dependencies=[Depends(require_admin)])
+def care_profiles(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    care=Depends(get_care_store),
+) -> dict:
+    tenant_id = _care_tenant_id()
+    items = care.list_profiles(tenant_id=tenant_id, limit=limit, offset=offset)
+    return {
+        "items": [_care_profile_payload(item, care, reveal=False) for item in items],
+        "total": care.count_profiles(tenant_id=tenant_id),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.get("/care/profiles/{profile_id}", dependencies=[Depends(require_admin)])
+def care_profile(profile_id: int, care=Depends(get_care_store)) -> dict:
+    tenant_id = _care_tenant_id()
+    profile = care.get_profile(profile_id, tenant_id=tenant_id)
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Профиль не найден")
+    return _care_profile_payload(profile, care, reveal=True)

@@ -46,7 +46,7 @@ class FakeMailer:
         self.fail = False
         self.messages: list[dict] = []
 
-    def send(self, *, to_email: str, subject: str, text: str, attachments=None, reply_to=None) -> None:
+    def send(self, *, to_email: str, subject: str, text: str, html: str | None = None, attachments=None, reply_to=None) -> None:
         if self.fail:
             raise RuntimeError("smtp down")
         self.messages.append(
@@ -54,6 +54,7 @@ class FakeMailer:
                 "to_email": to_email,
                 "subject": subject,
                 "text": text,
+                "html": html,
                 "attachments": list(attachments or []),
                 "reply_to": reply_to,
             }

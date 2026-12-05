@@ -14,6 +14,7 @@ from typing import Any
 
 from packages.dialogue.store import Dialogue, DialogueStore
 from packages.integrations.mailtrap.client import MailAttachment
+from packages.integrations.mailtrap.emails import contact_request_html
 from packages.platform.emails import valid_email
 from packages.skills.contacts import ContactSlots
 from packages.skills.tools import ToolContext, ToolResult
@@ -550,6 +551,7 @@ def send_contact_request_tool(
             to_email=to_email,
             subject=subject,
             text=body,
+            html=contact_request_html(body_text=body),
             attachments=[
                 MailAttachment(filename=transcript.filename, content=transcript.content)
             ],

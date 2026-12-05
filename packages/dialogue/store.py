@@ -14,10 +14,12 @@ from pathlib import Path
 
 @dataclass
 class DialogueMessage:
-    role: str
-    content: str
+    id: int = 0
+    role: str = ""
+    content: str = ""
     sources: list[dict] = field(default_factory=list)
     created_at: str = ""
+    channel: str = "widget"
 
 
 @dataclass
@@ -37,6 +39,18 @@ class DialogueSummary:
     updated_at: str
     preview: str
     message_count: int
+    channels: list[str] = field(default_factory=list)
+    last_channel: str = "widget"
+
+
+@dataclass(frozen=True)
+class SessionActivity:
+    session_id: str
+    tenant_id: int
+    topic: str
+    last_user_at: str
+    last_user_id: int
+    last_user_channel: str = "widget"
 
 
 @dataclass(frozen=True)
@@ -55,6 +69,13 @@ class DialogueStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
 
+    def reset_tenant(self, tenant_id: int) -> None:
+        """Drop all dialogues and memories of one organization (sandbox reset)."""
+        with self._lock, self._session() as conn:
+            conn.execute("DELETE FROM chat_messages WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM dialogue_memories WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM chat_sessions WHERE tenant_id = ?", (tenant_id,))
+
     def get(self, session_id: str, *, tenant_id: int | None) -> Dialogue | None:
         clause, params = _tenant_sql(tenant_id)
         with self._lock, self._session() as conn:
@@ -70,7 +91,7 @@ class DialogueStore:
                 return None
             messages = conn.execute(
                 """
-                SELECT role, content, sources_json, created_at
+                SELECT id, role, content, sources_json, created_at, channel
                 FROM chat_messages
                 WHERE session_id = ?
                 ORDER BY id
@@ -88,8 +109,10 @@ class DialogueStore:
         answer_text: str,
         sources: list[dict] | None,
         topic: str,
+        channel: str = "widget",
     ) -> str:
         """Store both turns. Creates the session on the first message and returns its id."""
+        channel = _clean_channel(channel)
         with self._lock, self._session() as conn:
             sid = _usable_id(conn, session_id, tenant_id)
             now = _now()
@@ -97,31 +120,199 @@ class DialogueStore:
             if existing is None:
                 conn.execute(
                     """
-                    INSERT INTO chat_sessions (id, tenant_id, created_at, updated_at, topic)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO chat_sessions (
+                        id, tenant_id, created_at, updated_at, topic,
+                        last_user_message_at, last_user_message_id, last_assistant_message_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, '')
                     """,
-                    (sid, tenant_id, now, now, topic),
+                    (sid, tenant_id, now, now, topic, now),
                 )
             else:
                 conn.execute(
-                    "UPDATE chat_sessions SET updated_at = ?, topic = ? WHERE id = ?",
-                    (now, topic, sid),
+                    """
+                    UPDATE chat_sessions
+                    SET updated_at = ?, topic = ?, last_user_message_at = ?
+                    WHERE id = ?
+                    """,
+                    (now, topic, now, sid),
                 )
-            conn.execute(
+            user_cursor = conn.execute(
                 """
-                INSERT INTO chat_messages (session_id, tenant_id, role, content, sources_json, created_at)
-                VALUES (?, ?, 'user', ?, '[]', ?)
+                INSERT INTO chat_messages (
+                    session_id, tenant_id, role, content, sources_json, created_at, channel
+                ) VALUES (?, ?, 'user', ?, '[]', ?, ?)
                 """,
-                (sid, tenant_id, user_text, now),
+                (sid, tenant_id, user_text, now, channel),
             )
             conn.execute(
                 """
-                INSERT INTO chat_messages (session_id, tenant_id, role, content, sources_json, created_at)
-                VALUES (?, ?, 'assistant', ?, ?, ?)
+                INSERT INTO chat_messages (
+                    session_id, tenant_id, role, content, sources_json, created_at, channel
+                ) VALUES (?, ?, 'assistant', ?, ?, ?, ?)
                 """,
-                (sid, tenant_id, answer_text, _sources_json(sources), now),
+                (sid, tenant_id, answer_text, _sources_json(sources), now, channel),
+            )
+            conn.execute(
+                """
+                UPDATE chat_sessions
+                SET last_user_message_id = ?, last_assistant_message_at = ?
+                WHERE id = ?
+                """,
+                (int(user_cursor.lastrowid or 0), now, sid),
             )
             return sid
+
+    def record_user_message(
+        self,
+        session_id: str,
+        *,
+        tenant_id: int | None,
+        text: str,
+        channel: str = "widget",
+        topic: str | None = None,
+    ) -> int | None:
+        """Store an inbound message without generating an assistant turn."""
+        channel = _clean_channel(channel)
+        now = _now()
+        with self._lock, self._session() as conn:
+            row = conn.execute("SELECT tenant_id FROM chat_sessions WHERE id = ?", (session_id,)).fetchone()
+            if row is None:
+                conn.execute(
+                    """
+                    INSERT INTO chat_sessions (
+                        id, tenant_id, created_at, updated_at, topic,
+                        last_user_message_at, last_user_message_id, last_assistant_message_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, '')
+                    """,
+                    (session_id, tenant_id, now, now, topic or "", now),
+                )
+            elif not _same_tenant(row["tenant_id"], tenant_id):
+                return None
+            cursor = conn.execute(
+                """
+                INSERT INTO chat_messages (
+                    session_id, tenant_id, role, content, sources_json, created_at, channel
+                ) VALUES (?, ?, 'user', ?, '[]', ?, ?)
+                """,
+                (session_id, tenant_id, text, now, channel),
+            )
+            conn.execute(
+                """
+                UPDATE chat_sessions
+                SET updated_at = ?, topic = COALESCE(NULLIF(?, ''), topic),
+                    last_user_message_at = ?, last_user_message_id = ?
+                WHERE id = ?
+                """,
+                (now, topic or "", now, int(cursor.lastrowid or 0), session_id),
+            )
+            return int(cursor.lastrowid or 0)
+
+    def record_assistant_message(
+        self,
+        session_id: str,
+        *,
+        tenant_id: int | None,
+        text: str,
+        channel: str = "widget",
+        sources: list[dict] | None = None,
+        topic: str | None = None,
+    ) -> int | None:
+        """Store a proactive assistant message (nudge, contact ask, MAX reply)."""
+        channel = _clean_channel(channel)
+        now = _now()
+        with self._lock, self._session() as conn:
+            row = conn.execute("SELECT tenant_id FROM chat_sessions WHERE id = ?", (session_id,)).fetchone()
+            if row is None:
+                conn.execute(
+                    """
+                    INSERT INTO chat_sessions (
+                        id, tenant_id, created_at, updated_at, topic,
+                        last_user_message_at, last_user_message_id, last_assistant_message_at
+                    ) VALUES (?, ?, ?, ?, ?, '', 0, ?)
+                    """,
+                    (session_id, tenant_id, now, now, topic or "", now),
+                )
+            elif not _same_tenant(row["tenant_id"], tenant_id):
+                return None
+            cursor = conn.execute(
+                """
+                INSERT INTO chat_messages (
+                    session_id, tenant_id, role, content, sources_json, created_at, channel
+                ) VALUES (?, ?, 'assistant', ?, ?, ?, ?)
+                """,
+                (session_id, tenant_id, text, _sources_json(sources), now, channel),
+            )
+            conn.execute(
+                """
+                UPDATE chat_sessions
+                SET updated_at = ?, last_assistant_message_at = ?,
+                    topic = COALESCE(NULLIF(?, ''), topic)
+                WHERE id = ?
+                """,
+                (now, now, topic or "", session_id),
+            )
+            return int(cursor.lastrowid or 0)
+
+    def last_user_message(self, session_id: str, *, tenant_id: int | None) -> DialogueMessage | None:
+        clause, params = _tenant_sql(tenant_id)
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                f"""
+                SELECT id, role, content, sources_json, created_at, channel
+                FROM chat_messages
+                WHERE session_id = ? AND role = 'user' AND {clause}
+                ORDER BY id DESC LIMIT 1
+                """,
+                (session_id, *params),
+            ).fetchone()
+        return _message(row) if row is not None else None
+
+    def last_message_id(self, session_id: str, *, channel: str | None = None) -> int:
+        with self._lock, self._session() as conn:
+            if channel:
+                row = conn.execute(
+                    "SELECT COALESCE(MAX(id), 0) AS last_id FROM chat_messages WHERE session_id = ? AND channel = ?",
+                    (session_id, _clean_channel(channel)),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COALESCE(MAX(id), 0) AS last_id FROM chat_messages WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+        return int(row["last_id"] if row is not None else 0)
+
+    def recent_sessions(self, *, since: str, limit: int = 200) -> list[SessionActivity]:
+        limit = max(1, min(limit, 500))
+        with self._lock, self._session() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.id, s.tenant_id, s.topic, s.last_user_message_at, s.last_user_message_id,
+                       (
+                           SELECT m.channel FROM chat_messages m
+                           WHERE m.session_id = s.id AND m.role = 'user'
+                           ORDER BY m.id DESC LIMIT 1
+                       ) AS last_user_channel
+                FROM chat_sessions s
+                WHERE tenant_id IS NOT NULL
+                  AND last_user_message_at != ''
+                  AND last_user_message_at >= ?
+                  AND last_user_message_id > 0
+                ORDER BY last_user_message_at ASC
+                LIMIT ?
+                """,
+                (since, limit),
+            ).fetchall()
+        return [
+            SessionActivity(
+                session_id=row["id"],
+                tenant_id=int(row["tenant_id"]),
+                topic=row["topic"] or "",
+                last_user_at=row["last_user_message_at"],
+                last_user_id=int(row["last_user_message_id"]),
+                last_user_channel=_clean_channel(row["last_user_channel"]),
+            )
+            for row in rows
+        ]
 
     def list_sessions(
         self,
@@ -129,9 +320,11 @@ class DialogueStore:
         tenant_id: int | None,
         limit: int = 30,
         before: str | None = None,
+        channel: str | None = None,
     ) -> tuple[list[DialogueSummary], str | None]:
         limit = max(1, min(limit, 100))
         clause, params = _tenant_sql(tenant_id, "s")
+        channel = _clean_channel(channel) if channel else None
         sql = f"""
             SELECT s.id, s.created_at, s.updated_at,
                    (
@@ -139,11 +332,22 @@ class DialogueStore:
                        WHERE m.session_id = s.id AND m.role = 'user'
                        ORDER BY m.id LIMIT 1
                    ) AS preview,
-                   (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS message_count
+                   (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS message_count,
+                   (
+                       SELECT GROUP_CONCAT(DISTINCT m.channel)
+                       FROM chat_messages m WHERE m.session_id = s.id
+                   ) AS channels,
+                   (
+                       SELECT m.channel FROM chat_messages m
+                       WHERE m.session_id = s.id ORDER BY m.id DESC LIMIT 1
+                   ) AS last_channel
             FROM chat_sessions s
             WHERE {clause}
         """
         args: list[object] = list(params)
+        if channel:
+            sql += " AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.session_id = s.id AND m.channel = ?)"
+            args.append(channel)
         cursor = _cursor(before)
         if cursor is not None:
             stamp, sid = cursor
@@ -166,6 +370,8 @@ class DialogueStore:
                 updated_at=row["updated_at"],
                 preview=_preview(row["preview"]),
                 message_count=int(row["message_count"]),
+                channels=_channels(row["channels"]),
+                last_channel=_clean_channel(row["last_channel"]),
             )
             for row in page
         ]
@@ -275,7 +481,10 @@ class DialogueStore:
                     tenant_id INTEGER,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    topic TEXT NOT NULL DEFAULT ''
+                    topic TEXT NOT NULL DEFAULT '',
+                    last_user_message_at TEXT NOT NULL DEFAULT '',
+                    last_user_message_id INTEGER NOT NULL DEFAULT 0,
+                    last_assistant_message_at TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_sessions_tenant_updated
                     ON chat_sessions (tenant_id, updated_at DESC);
@@ -286,7 +495,8 @@ class DialogueStore:
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     sources_json TEXT NOT NULL DEFAULT '[]',
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    channel TEXT NOT NULL DEFAULT 'widget'
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_messages_session
                     ON chat_messages (session_id, id);
@@ -304,6 +514,25 @@ class DialogueStore:
                 CREATE INDEX IF NOT EXISTS idx_dialogue_memories_session
                     ON dialogue_memories (session_id, updated_at DESC);
                 """
+            )
+            session_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_sessions)")}
+            for column, ddl in (
+                ("last_user_message_at", "TEXT NOT NULL DEFAULT ''"),
+                ("last_user_message_id", "INTEGER NOT NULL DEFAULT 0"),
+                ("last_assistant_message_at", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in session_columns:
+                    conn.execute(f"ALTER TABLE chat_sessions ADD COLUMN {column} {ddl}")
+            message_columns = {row[1] for row in conn.execute("PRAGMA table_info(chat_messages)")}
+            if "channel" not in message_columns:
+                conn.execute("ALTER TABLE chat_messages ADD COLUMN channel TEXT NOT NULL DEFAULT 'widget'")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_messages_session_channel "
+                "ON chat_messages (session_id, channel)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_sessions_tenant_last_user "
+                "ON chat_sessions (tenant_id, last_user_message_at)"
             )
 
 
@@ -334,15 +563,35 @@ def _dialogue(row: sqlite3.Row, messages: list[sqlite3.Row]) -> Dialogue:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         messages=[
-            DialogueMessage(
-                role=item["role"],
-                content=item["content"],
-                sources=_load_sources(item["sources_json"]),
-                created_at=item["created_at"],
-            )
+            _message(item)
             for item in messages
         ],
     )
+
+
+def _message(row: sqlite3.Row) -> DialogueMessage:
+    return DialogueMessage(
+        id=int(row["id"] or 0),
+        role=row["role"],
+        content=row["content"],
+        sources=_load_sources(row["sources_json"]),
+        created_at=row["created_at"],
+        channel=_clean_channel(row["channel"]),
+    )
+
+
+def _clean_channel(value: str | None) -> str:
+    channel = (value or "").strip().lower()
+    return channel if channel in {"widget", "max", "sms", "email"} else "widget"
+
+
+def _channels(raw: str | None) -> list[str]:
+    order = {"widget": 0, "max": 1, "sms": 2, "email": 3}
+    result: set[str] = set()
+    for item in (raw or "").split(","):
+        if item.strip():
+            result.add(_clean_channel(item))
+    return sorted(result, key=lambda channel: order.get(channel, 99))
 
 
 def _load_sources(raw: str | None) -> list[dict]:

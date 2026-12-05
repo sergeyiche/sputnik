@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,11 +11,55 @@ from apps.api.app.logging_config import configure_logging
 
 configure_logging()
 
-from apps.api.app.api.routes import admin, chat, gigachat, health, knowledge, platform, suggestions, widget
+from apps.api.app.api.routes import admin, care, chat, gigachat, health, knowledge, platform, suggestions, widget
 from apps.api.app.config import settings
 from apps.api.app.host_middleware import PlatformHostMiddleware
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    worker_task = None
+    stop = None
+    max_task = None
+    max_stop = None
+    if settings.care_enabled and settings.max_mode == "polling" and settings.max_token:
+        from packages.care.max_polling import run_max_polling
+        from packages.messaging.max.adapter import MaxBotAdapter
+
+        max_stop = asyncio.Event()
+        max_task = asyncio.create_task(
+            run_max_polling(
+                MaxBotAdapter(
+                    token=settings.max_token,
+                    api_base=settings.max_api_base,
+                    ca_bundle=settings.max_ca_bundle_file,
+                ),
+                stop=max_stop,
+            )
+        )
+    if settings.care_enabled and settings.care_worker_enabled:
+        from apps.api.app.deps import get_care_service
+        from packages.care.worker import start_worker
+
+        worker_task, stop = start_worker(
+            get_care_service(),
+            tick_seconds=settings.care_tick_seconds,
+        )
+    try:
+        yield
+    finally:
+        if stop is not None:
+            stop.set()
+        if max_stop is not None:
+            max_stop.set()
+        if worker_task is not None:
+            await worker_task
+        if max_task is not None:
+            await max_task
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Parkinson Support Assistant API",
     description=(
         "RAG-ассистент для поддержки людей с болезнью Паркинсона. "
@@ -35,6 +82,7 @@ app.include_router(health.router)
 app.include_router(gigachat.router)
 app.include_router(knowledge.router)
 app.include_router(chat.router)
+app.include_router(care.router)
 app.include_router(suggestions.router)
 app.include_router(admin.router)
 app.include_router(platform.router)

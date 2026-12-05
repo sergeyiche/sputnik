@@ -569,3 +569,30 @@ def plan_workflow_turn(
             store=store, tenant_id=tenant_id, skill=skill, slots=new_slots, run=run
         )
     return _ask_turn(skill=skill, slots=new_slots, run=run)
+
+
+def start_await_contact(
+    store: PlatformStore,
+    tenant_id: int,
+    session_id: str,
+    *,
+    skill: Skill | None = None,
+) -> SkillRun | None:
+    """Open the contact-request state machine so a bare phone/email reply is captured.
+
+    Used by the care worker after the 10-minute prompt. If another workflow is
+    already active for the session, it is left untouched.
+    """
+    contact_skill = skill or find_contact_skill(store, tenant_id)
+    if contact_skill is None:
+        return None
+    active = store.active_skill_run(tenant_id, session_id)
+    if active is not None and active.skill_id != contact_skill.id:
+        return None
+    return store.start_skill_run(
+        tenant_id,
+        session_id,
+        contact_skill.id,
+        "await_contact",
+        {},
+    )

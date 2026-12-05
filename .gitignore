@@ -39,6 +39,7 @@ data/chroma/
 data/prompts/
 data/platform/
 data/tenants/
+data/backups/
 data/knowledge_sources/**
 !data/knowledge_sources/README.md
 .cache/

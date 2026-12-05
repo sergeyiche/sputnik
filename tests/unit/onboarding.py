@@ -21,6 +21,7 @@ class RecordingMailer:
         to_email: str,
         subject: str,
         text: str,
+        html: str | None = None,
         attachments=None,
         reply_to: str | None = None,
     ) -> None:
@@ -31,6 +32,7 @@ class RecordingMailer:
                 "to": to_email,
                 "subject": subject,
                 "text": text,
+                "html": html,
                 "attachments": list(attachments or []),
                 "reply_to": reply_to,
             }

@@ -1,0 +1,227 @@
+"""Care HTTP surface: mock MAX binding, mock message, widget poll/presence."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from apps.api.app import deps
+from apps.api.app.config import settings
+from apps.api.app.main import app
+from packages.care.store import CareStore
+from packages.dialogue.store import DialogueStore
+from packages.platform.store import PlatformStore
+from packages.skills.seeds import PARKINSON_WORKFLOW_SKILLS
+
+
+@pytest.fixture()
+def care_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "platform_db_path", str(tmp_path / "platform.db"))
+    monkeypatch.setattr(settings, "data_root", str(tmp_path))
+    monkeypatch.setattr(settings, "platform_base_domain", "spootnik.ru")
+    monkeypatch.setattr(settings, "care_dev_mode", True)
+    monkeypatch.setattr(settings, "max_mode", "mock")
+    deps.reset_platform_store()
+    platform = PlatformStore(tmp_path / "platform.db")
+    tenant = platform.register(slug="acme", name="Acme", email="info@acme.org", password="secret123")
+    platform.approve(tenant.id, prompt_path=str(tmp_path / "prompt.md"))
+    platform.create_skill(tenant.id, PARKINSON_WORKFLOW_SKILLS[0])
+    dialogue = DialogueStore(tmp_path / "platform.db")
+    care = CareStore(tmp_path / "platform.db")
+    care.update_settings(tenant.id, enabled=True, shadow_mode=False)
+    try:
+        yield TestClient(app), platform, tenant, dialogue, care
+    finally:
+        deps.reset_platform_store()
+
+
+def _headers(session: str | None = None) -> dict[str, str]:
+    headers = {"host": "acme.spootnik.ru"}
+    if session:
+        headers["x-session-id"] = session
+    return headers
+
+
+def test_mock_max_binding_and_inbound_message(care_client) -> None:
+    client, _, tenant, dialogue, care = care_client
+    sid = dialogue.record_exchange(
+        "sess-care-api-0001",
+        tenant_id=tenant.id,
+        user_text="Хочу спросить про упражнения",
+        answer_text="Ответ",
+        sources=[],
+        topic="упражнения",
+    )
+    profile = care.create_profile(tenant.id, name="Анна")
+    care.link_session(profile.id, sid, tenant_id=tenant.id)
+    token = care.create_link_token(tenant_id=tenant.id, profile_id=profile.id, channel="max", session_id=sid)
+
+    response = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={"token": token, "chat_id": "mock-chat-1", "user_id": "mock-user-1"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["session_id"] == sid
+    thread = care.thread_by_external_any(channel="max", external_id="mock-user-1")
+    assert thread is not None
+    loaded = dialogue.get(sid, tenant_id=tenant.id)
+    assert loaded is not None
+    assert loaded.messages[-1].channel == "max"
+
+    sent = client.post(
+        "/v1/care/mock/message",
+        headers=_headers(),
+        json={"chat_id": "mock-chat-1", "user_id": "mock-user-1", "text": "Спасибо, завтра продолжу"},
+    )
+    assert sent.status_code == 200, sent.text
+    loaded = dialogue.get(sid, tenant_id=tenant.id)
+    assert loaded is not None
+    assert [item.channel for item in loaded.messages[-2:]] == ["max", "max"]
+    assert loaded.messages[-2].role == "user"
+
+
+def test_widget_poll_and_presence(care_client) -> None:
+    client, _, tenant, dialogue, _ = care_client
+    sid = dialogue.record_exchange(
+        "sess-care-poll-0001",
+        tenant_id=tenant.id,
+        user_text="Вопрос",
+        answer_text="Ответ",
+        sources=[],
+        topic="Вопрос",
+    )
+    presence = client.post(
+        "/v1/care/presence",
+        headers=_headers(sid),
+        json={"open": True, "visible": True},
+    )
+    assert presence.status_code == 200
+    assert presence.json()["ok"] is True
+
+    poll = client.get("/v1/care/poll?after_id=0", headers=_headers(sid))
+    assert poll.status_code == 200, poll.text
+    data = poll.json()
+    assert [item["channel"] for item in data["messages"]] == ["widget", "widget"]
+    assert data["last_message_id"] >= 2
+    assert data["messages"][0]["role"] == "user"
+    assert data["messages"][1]["delivery_status"] == "delivered"
+
+
+def test_optout_records_consent(care_client) -> None:
+    client, _, tenant, dialogue, care = care_client
+    sid = dialogue.record_exchange(
+        "sess-care-optout-0001",
+        tenant_id=tenant.id,
+        user_text="Вопрос",
+        answer_text="Ответ",
+        sources=[],
+        topic="Вопрос",
+    )
+    profile = care.create_profile(tenant.id)
+    care.link_session(profile.id, sid, tenant_id=tenant.id)
+    response = client.post("/v1/care/optout", headers=_headers(sid), json={"channel": "max"})
+    assert response.status_code == 200
+    assert not care.has_consent(profile.id, tenant_id=tenant.id, scope="care_messaging", channel="max")
+
+
+def test_poll_returns_proactive_nudge_with_kind(care_client) -> None:
+    client, _, tenant, dialogue, care = care_client
+    care.update_settings(
+        tenant.id,
+        enabled=True,
+        nudge_enabled=True,
+        contact_ask_enabled=False,
+        shadow_mode=False,
+        nudge_delay_seconds=180,
+    )
+    sid = dialogue.record_exchange(
+        "sess-care-poll-nudge",
+        tenant_id=tenant.id,
+        user_text="Хочу спросить про упражнения",
+        answer_text="Ответ",
+        sources=[],
+        topic="упражнения",
+    )
+    service = deps.get_care_service()
+    service.on_presence(sid, tenant_id=tenant.id, widget_open=True, visible=True)
+    now = datetime.now(UTC) + timedelta(minutes=5)
+    service.planner_tick(now=now)
+    service.worker_tick(now=now)
+
+    poll = client.get("/v1/care/poll?after_id=2", headers=_headers(sid))
+    assert poll.status_code == 200, poll.text
+    data = poll.json()
+    assert len(data["messages"]) == 1
+    assert data["messages"][0]["care_kind"] == "nudge"
+    assert data["messages"][0]["delivery_status"] == "sent"
+
+
+def test_direct_bot_start_without_payload_uses_default_tenant(care_client, monkeypatch) -> None:
+    client, _, tenant, dialogue, care = care_client
+    monkeypatch.setattr(settings, "care_default_tenant_slug", "acme")
+    response = client.post(
+        "/v1/care/webhooks/max",
+        headers={**_headers(), "X-Max-Bot-Api-Secret": "ignored-in-mock"},
+        json={
+            "update_type": "bot_started",
+            "chat_id": 10,
+            "user": {"user_id": 20, "name": "Гость"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    session_id = f"max-{tenant.id}-20"
+    loaded = dialogue.get(session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    assert loaded.messages and loaded.messages[-1].channel == "max"
+    assert care.profile_for_session(session_id, tenant_id=tenant.id) is not None
+
+
+def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+    from packages.rag.pipeline import RAGResponse
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Prompt:
+        def active_text(self):
+            return "Ты — Спутник."
+
+    class _Rag:
+        def query(self, question, history=None, **kwargs):
+            return RAGResponse(answer="Ответ RAG для MAX.", sources=[], chunks_used=1)
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", lambda: _Rag())
+    monkeypatch.setattr(care_module, "get_system_prompt_store", lambda: _Prompt())
+    care.update_settings(tenant.id, enabled=True, shadow_mode=False)
+
+    started = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={"token": care.create_link_token(
+            tenant_id=tenant.id,
+            profile_id=care.create_profile(tenant.id, name="Анна").id,
+            channel="max",
+            session_id="sess-care-answer-1",
+        ), "chat_id": "chat-answer-1", "user_id": "user-answer-1"},
+    )
+    assert started.status_code == 200, started.text
+    thread = care.thread_by_external_any(channel="max", external_id="user-answer-1")
+    assert thread is not None
+    dialogue.record_user_message(
+        thread.dialogue_session_id,
+        tenant_id=tenant.id,
+        text="Что помогает при треморе?",
+        channel="max",
+        topic="тремор",
+    )
+    answer_id = care_module._answer_max(thread, "Что помогает при треморе?", dialogue, care)
+    assert answer_id is not None
+    loaded = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    assert loaded.messages[-1].channel == "max"
+    assert "Ответ RAG" in loaded.messages[-1].content

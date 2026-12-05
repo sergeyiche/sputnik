@@ -12,6 +12,8 @@ from packages.admin.prompt_store import SystemPromptStore, get_prompt_store
 from packages.platform.context import tenant_var
 from packages.platform.layout import layout_for
 from packages.platform.store import PlatformStore, Tenant
+from packages.care.service import CareService
+from packages.care.store import CareStore
 from packages.dialogue.store import DialogueStore
 from packages.etl.ingest import prepare_chunks, store_chunks
 from packages.knowledge.base import VectorStore
@@ -43,6 +45,9 @@ _tenant_source_catalogs: dict[int, SourceCatalog] = {}
 _platform_store: PlatformStore | None = None
 _platform_store_path: str | None = None
 _mailer: MailtrapMailer | None = None
+_care_store: CareStore | None = None
+_care_store_path: str | None = None
+_care_service: CareService | None = None
 _skill_router: SkillRouter | None = None
 _skill_router_key: str | None = None
 _sticky_skills = StickySkillState()
@@ -337,13 +342,62 @@ def get_platform_store() -> PlatformStore:
     return _platform_store
 
 
+def get_care_store() -> CareStore:
+    global _care_store, _care_store_path
+    # PlatformStore owns tenants/skills and must create the shared DB first.
+    get_platform_store()
+    path = str(platform_db_path())
+    if _care_store is None or _care_store_path != path:
+        _care_store = CareStore(Path(path))
+        _care_store_path = path
+    return _care_store
+
+
+def get_care_service() -> CareService:
+    global _care_service
+    if _care_service is None:
+        profile_updater = None
+        if settings.care_profile_updater_enabled:
+            from packages.care.profile import ProfileUpdater
+            from packages.rag.llm_factory import create_llm
+
+            profile_updater = ProfileUpdater(
+                care=get_care_store(),
+                dialogue=get_dialogue_store(),
+                llm=create_llm(),
+            )
+        from packages.messaging.max.adapter import MaxBotAdapter, MockMaxAdapter
+
+        max_adapter = (
+            MockMaxAdapter()
+            if settings.max_mode == "mock" or not settings.max_token
+            else MaxBotAdapter(
+                token=settings.max_token,
+                api_base=settings.max_api_base,
+                ca_bundle=settings.max_ca_bundle_file,
+            )
+        )
+        _care_service = CareService(
+            care_store=get_care_store(),
+            dialogue=get_dialogue_store(),
+            platform_store=get_platform_store(),
+            profile_updater=profile_updater,
+            max_adapter=max_adapter,
+        )
+    return _care_service
+
+
 def reset_platform_store() -> None:
     global _platform_store, _platform_store_path, _mailer, _dialogue_store, _dialogue_store_path
+    global _care_store, _care_store_path, _care_service
     _platform_store = None
     _platform_store_path = None
     _mailer = None
     _dialogue_store = None
     _dialogue_store_path = None
+    _care_store = None
+    _care_store_path = None
+    _care_service = None
 
 
 def get_mailer() -> MailtrapMailer:
@@ -383,3 +437,19 @@ def _drop_tenant_runtime(tenant_id: int, collection_name: str) -> None:
 
 def drop_tenant_pipeline(tenant_id: int) -> None:
     _tenant_pipelines.pop(tenant_id, None)
+
+
+def reset_tenant_runtime(tenant_id: int, collection_name: str) -> None:
+    """Drop every cached object of a tenant (used by the sandbox reset).
+
+    Chroma and the RAG pipeline hold open handles to the replaced collection;
+    the prompt store and source catalog cache file contents and versions.
+    """
+    _tenant_stores.pop(collection_name, None)
+    _tenant_pipelines.pop(tenant_id, None)
+    _tenant_prompts.pop(tenant_id, None)
+    _tenant_source_catalogs.pop(tenant_id, None)
+    _tenant_runners.pop(tenant_id, None)
+    router = _skill_router
+    if router is not None:
+        router.invalidate(tenant_id)

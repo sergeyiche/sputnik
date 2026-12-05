@@ -142,10 +142,15 @@ export PYTHONPATH="$(pwd)"
 | Файл | Содержание |
 |------|------------|
 | [`docs/docker.md`](docs/docker.md) | Compose, volumes, типичные проблемы |
+| [`docs/prod-data-sync.md`](docs/prod-data-sync.md) | Снимок прод-данных и раскатка на локалку |
 | [`docs/widget.md`](docs/widget.md) | Сборка и встраивание виджета |
 | [`docs/api-testing.md`](docs/api-testing.md) | curl / pytest, авторизация GigaChat |
 | [`docs/admin.md`](docs/admin.md) | Админка базы знаний: настройка, API, безопасность |
 | [`docs/multitenancy.md`](docs/multitenancy.md) | Организации, поддомены, изоляция данных |
+| [`docs/care-architecture.md`](docs/care-architecture.md) | «Забота»: L1/L2, карточка, планировщик, MAX Bot API, SMS, mock |
+| [`docs/care-user-accounts.md`](docs/care-user-accounts.md) | Архив: почему отказались от Telegram и пользовательских аккаунтов MAX |
+| [`docs/care-consent.md`](docs/care-consent.md) | Черновик согласия на обработку ПДн и сообщения в MAX/SMS |
+| [`docs/sandbox-onboarding.md`](docs/sandbox-onboarding.md) | Онбординг и песочница `ognivo` |
 | [`config/default_system_prompt.md`](config/default_system_prompt.md) | Нейтральный промпт новой организации |
 
 ---
