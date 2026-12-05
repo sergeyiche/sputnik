@@ -1,5 +1,6 @@
 import type {
   ConvertResultItem,
+  DocumentContent,
   DocumentsResponse,
   IngestState,
   PromptState,
@@ -81,6 +82,12 @@ export const api = {
     request<{ results: ConvertResultItem[] }>('/convert', json('POST', { name: name ?? null })),
 
   documents: () => request<DocumentsResponse>('/documents'),
+  document: (name: string) =>
+    request<DocumentContent>(`/documents/content?name=${encodeURIComponent(name)}`),
+  saveDocument: (name: string, content: string) =>
+    request<DocumentContent>('/documents/content', json('PUT', { name, content })),
+  deleteDocument: (name: string) =>
+    request<{ deleted: string[] }>(`/documents?name=${encodeURIComponent(name)}`, { method: 'DELETE' }),
   ingestState: () => request<IngestState>('/ingest'),
   startIngest: () => request<IngestState>('/ingest', { method: 'POST' }),
 

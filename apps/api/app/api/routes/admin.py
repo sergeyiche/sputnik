@@ -36,6 +36,7 @@ from packages.platform.emails import valid_email
 from packages.platform.store import MAX_STARTER_QUESTION, PlatformError, PlatformStore, Tenant, TenantNotFoundError
 from packages.admin.ingest_jobs import IngestAlreadyRunningError, IngestJobRunner
 from packages.admin.knowledge_files import (
+    DocumentContent,
     FileExistsConflictError,
     FileMissingError,
     FileTooLargeError,
@@ -433,6 +434,21 @@ class DocumentsResponse(BaseModel):
     chunk_count: int
 
 
+class DocumentContentResponse(BaseModel):
+    name: str
+    content: str
+    size_bytes: int
+    modified_at: datetime
+    converted_at: datetime | None
+    source_file: str | None
+    in_index: bool
+
+
+class SaveDocumentRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=1024)
+    content: str
+
+
 class IngestStateResponse(BaseModel):
     status: str
     phase: str | None
@@ -460,6 +476,62 @@ def list_documents(
         items=[DocumentItem(**vars(item)) for item in service.list_documents(indexed)],
         chunk_count=chunk_count,
     )
+
+
+def _document_response(document: DocumentContent, store: VectorStore) -> DocumentContentResponse:
+    try:
+        in_index = document.name in set(store.list_documents())
+    except Exception:
+        logger.exception("Cannot read vector store index")
+        in_index = False
+    return DocumentContentResponse(**vars(document), in_index=in_index)
+
+
+@router.get(
+    "/documents/content",
+    response_model=DocumentContentResponse,
+    dependencies=[Depends(require_admin)],
+)
+def read_document(
+    response: Response,
+    name: str = Query(..., min_length=1, max_length=1024),
+    service: KnowledgeFilesService = Depends(get_knowledge_files_service),
+    store: VectorStore = Depends(get_vector_store),
+) -> DocumentContentResponse:
+    try:
+        document = service.read_document(name)
+    except (InvalidFileError, FileMissingError) as exc:
+        raise _file_error(exc) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return _document_response(document, store)
+
+
+@router.put(
+    "/documents/content",
+    response_model=DocumentContentResponse,
+    dependencies=[Depends(require_admin)],
+)
+def save_document(
+    payload: SaveDocumentRequest,
+    service: KnowledgeFilesService = Depends(get_knowledge_files_service),
+    store: VectorStore = Depends(get_vector_store),
+) -> DocumentContentResponse:
+    try:
+        document = service.save_document(payload.name, payload.content)
+    except (InvalidFileError, FileMissingError, FileTooLargeError) as exc:
+        raise _file_error(exc) from exc
+    return _document_response(document, store)
+
+
+@router.delete("/documents", response_model=DeleteResponse, dependencies=[Depends(require_admin)])
+def delete_document(
+    name: str = Query(..., min_length=1, max_length=1024),
+    service: KnowledgeFilesService = Depends(get_knowledge_files_service),
+) -> DeleteResponse:
+    try:
+        return DeleteResponse(deleted=service.delete_document(name))
+    except (InvalidFileError, FileMissingError) as exc:
+        raise _file_error(exc) from exc
 
 
 @router.get("/ingest", response_model=IngestStateResponse, dependencies=[Depends(require_admin)])

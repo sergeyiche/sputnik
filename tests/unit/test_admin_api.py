@@ -81,6 +81,8 @@ def test_endpoints_require_login(client: TestClient) -> None:
     for method, url in [
         ("get", "/v1/admin/sources"),
         ("get", "/v1/admin/documents"),
+        ("get", "/v1/admin/documents/content?name=doc.txt"),
+        ("delete", "/v1/admin/documents?name=doc.txt"),
         ("post", "/v1/admin/ingest"),
         ("get", "/v1/admin/prompt"),
     ]:
@@ -140,6 +142,46 @@ def test_documents_and_ingest(client: TestClient) -> None:
     assert client.get("/v1/admin/ingest").json()["status"] == "idle"
     assert client.post("/v1/admin/ingest").status_code == 202
     assert client.post("/v1/admin/ingest").status_code == 409
+
+
+def test_document_read_save_delete(client: TestClient) -> None:
+    _login(client)
+
+    read = client.get("/v1/admin/documents/content", params={"name": "Сон.txt"})
+    assert read.status_code == 200
+    assert read.headers["cache-control"] == "no-store"
+    body = read.json()
+    assert body["name"] == "Сон.txt"
+    assert body["content"].startswith("# source-file: Сон.txt")
+    assert body["source_file"] == "Сон.txt"
+    assert body["in_index"] is True
+
+    saved = client.put(
+        "/v1/admin/documents/content",
+        json={"name": "Сон.txt", "content": "# source-file: Сон.txt\n\nНовый текст\n"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["content"] == "# source-file: Сон.txt\n\nНовый текст\n"
+    assert client.get("/v1/admin/documents/content", params={"name": "Сон.txt"}).json()["content"] == (
+        "# source-file: Сон.txt\n\nНовый текст\n"
+    )
+
+    empty = client.put("/v1/admin/documents/content", json={"name": "Сон.txt", "content": " \n "})
+    assert empty.status_code == 400
+
+    assert client.get("/v1/admin/documents/content", params={"name": "Нет.txt"}).status_code == 404
+    assert client.get("/v1/admin/documents/content", params={"name": "../sources/Сон.txt"}).status_code == 400
+    assert client.put(
+        "/v1/admin/documents/content",
+        json={"name": "../sources/Сон.txt", "content": "x"},
+    ).status_code == 400
+
+    deleted = client.delete("/v1/admin/documents", params={"name": "Сон.txt"})
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] == ["knowledge/Сон.txt"]
+    assert client.get("/v1/admin/documents/content", params={"name": "Сон.txt"}).status_code == 404
+    assert client.delete("/v1/admin/documents", params={"name": "Сон.txt"}).status_code == 404
+    assert client.get("/v1/admin/documents").json()["items"] == []
 
 
 def test_prompt_save_activate_and_restore(client: TestClient, tmp_path: Path) -> None:

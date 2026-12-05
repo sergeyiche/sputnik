@@ -120,3 +120,41 @@ def test_list_documents(service: KnowledgeFilesService) -> None:
 
     manual = _by_name(items, "О фонде.txt")
     assert manual.converted_at is None and manual.in_index
+
+
+def test_read_save_delete_document(service: KnowledgeFilesService, tmp_path: Path) -> None:
+    document = service.read_document("Проекты фонда.txt")
+    assert document.name == "Проекты фонда.txt"
+    assert document.source_file == "Навигатор.md"
+    assert document.content.startswith("# source-file: Навигатор.md")
+    assert document.converted_at is not None
+
+    saved = service.save_document("Проекты фонда.txt", "# source-file: Навигатор.md\n\nновый текст\n")
+    assert saved.content == "# source-file: Навигатор.md\n\nновый текст\n"
+    assert saved.size_bytes == len("# source-file: Навигатор.md\n\nновый текст\n".encode())
+    assert saved.modified_at >= document.modified_at
+    assert (tmp_path / "knowledge" / "Проекты фонда.txt").read_text(encoding="utf-8") == saved.content
+    assert not list((tmp_path / "knowledge").glob(".edit-*"))
+
+    deleted = service.delete_document("Проекты фонда.txt")
+    assert deleted == ["knowledge/Проекты фонда.txt"]
+    assert not (tmp_path / "knowledge" / "Проекты фонда.txt").exists()
+    with pytest.raises(FileMissingError):
+        service.read_document("Проекты фонда.txt")
+
+
+def test_document_validation(service: KnowledgeFilesService) -> None:
+    with pytest.raises(InvalidFileError):
+        service.save_document("О фонде.txt", "   ")
+    with pytest.raises(FileTooLargeError):
+        service.save_document("О фонде.txt", "x" * 2048)
+    with pytest.raises(InvalidFileError):
+        service.save_document("../sources/Сон.txt", "текст")
+    with pytest.raises(InvalidFileError):
+        service.read_document("../sources/Сон.txt")
+    with pytest.raises(FileMissingError):
+        service.read_document("README.md")
+    with pytest.raises(FileMissingError):
+        service.read_document("О фонде.txt.bak")
+    with pytest.raises(FileMissingError):
+        service.delete_document("О фонде.txt.bak")

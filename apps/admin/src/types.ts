@@ -38,6 +38,16 @@ export interface DocumentsResponse {
   chunk_count: number
 }
 
+export interface DocumentContent {
+  name: string
+  content: string
+  size_bytes: number
+  modified_at: string
+  converted_at: string | null
+  source_file: string | null
+  in_index: boolean
+}
+
 export interface PromptVersion {
   id: string
   created_at: string

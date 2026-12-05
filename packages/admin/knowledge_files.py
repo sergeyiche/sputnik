@@ -62,6 +62,16 @@ class DocumentInfo:
     in_index: bool
 
 
+@dataclass(frozen=True)
+class DocumentContent:
+    name: str
+    content: str
+    size_bytes: int
+    modified_at: datetime
+    converted_at: datetime | None
+    source_file: str | None
+
+
 def _timestamp(path: Path) -> datetime:
     return datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
 
@@ -185,6 +195,51 @@ class KnowledgeFilesService:
             )
         return items
 
+    def read_document(self, name: str) -> DocumentContent:
+        """Return a converted text document with its metadata."""
+        path = self._resolve_document(name)
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            raise InvalidFileError("Документ не является текстом UTF-8") from exc
+        except OSError as exc:
+            raise FileMissingError(f"Документ «{name}» не найден") from exc
+        return self._document_content(path, content)
+
+    def save_document(self, name: str, content: str) -> DocumentContent:
+        """Overwrite a converted text document atomically."""
+        path = self._resolve_document(name)
+        if not content.strip():
+            raise InvalidFileError("Документ не может быть пустым")
+        try:
+            encoded = content.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise InvalidFileError("Текст содержит недопустимые символы") from exc
+        if len(encoded) > self._max_upload_bytes:
+            limit_mb = self._max_upload_bytes // (1024 * 1024)
+            raise FileTooLargeError(f"Документ больше {limit_mb} МБ")
+
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".edit-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as tmp:
+                tmp.write(content)
+            os.replace(tmp_name, path)
+        except BaseException:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+        logger.info("Admin saved document %s (%d bytes)", name, len(encoded))
+        return self._document_content(path, content)
+
+    def delete_document(self, name: str) -> list[str]:
+        """Delete a converted text document. Returns deleted relative paths."""
+        path = self._resolve_document(name)
+        relative = path.relative_to(self._knowledge_dir).as_posix()
+        path.unlink()
+        deleted = [f"knowledge/{relative}"]
+        logger.info("Admin deleted document %s", ", ".join(deleted))
+        return deleted
+
     # --- internals -----------------------------------------------------------------------
 
     def _iter_source_files(self) -> list[Path]:
@@ -232,6 +287,34 @@ class KnowledgeFilesService:
 
     def _source_info(self, name: str) -> SourceFileInfo:
         return next(item for item in self.list_sources() if item.name == name)
+
+    def _document_content(self, path: Path, content: str) -> DocumentContent:
+        header = read_header_fields(path)
+        return DocumentContent(
+            name=path.relative_to(self._knowledge_dir).as_posix(),
+            content=content,
+            size_bytes=path.stat().st_size,
+            modified_at=_timestamp(path),
+            converted_at=_parse_iso(header.get("converted-at")),
+            source_file=header.get("source-file"),
+        )
+
+    def _resolve_document(self, name: str) -> Path:
+        if not name or any(ord(ch) < 32 for ch in name):
+            raise InvalidFileError("Недопустимое имя файла")
+        root = self._knowledge_dir.resolve()
+        candidate = (root / name).resolve()
+        if not candidate.is_relative_to(root) or candidate == root:
+            raise InvalidFileError("Недопустимое имя файла")
+        relative = candidate.relative_to(root)
+        if (
+            not candidate.is_file()
+            or is_service_file(candidate)
+            or any(part.startswith(".") for part in relative.parts)
+            or candidate.suffix.lower() not in INDEXED_SUFFIXES
+        ):
+            raise FileMissingError(f"Документ «{name}» не найден")
+        return candidate
 
     def _resolve_source(self, name: str) -> Path:
         root = self._sources_dir.resolve()
