@@ -82,8 +82,32 @@ async function remove(id: number) {
         </template>
         <template v-else>
           <span>{{ item.text }}</span>
-          <button class="btn btn--small" type="button" @click="startEdit(item)">Изменить</button>
-          <button class="btn btn--small btn--danger" type="button" @click="remove(item.id)">Удалить</button>
+          <button
+            class="btn btn--small icon-btn"
+            type="button"
+            title="Изменить"
+            aria-label="Изменить вопрос"
+            @click="startEdit(item)"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
+          <button
+            class="btn btn--small icon-btn icon-btn--danger"
+            type="button"
+            title="Удалить"
+            aria-label="Удалить вопрос"
+            @click="remove(item.id)"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M19 6l-1 14H6L5 6" />
+              <path d="M10 11v6M14 11v6" />
+            </svg>
+          </button>
         </template>
       </li>
     </ul>
@@ -106,6 +130,15 @@ li {
   padding: 8px 10px;
 }
 li span { flex: 1; }
+.icon-btn {
+  padding: 5px;
+  line-height: 0;
+  color: var(--muted);
+}
+.icon-btn--danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .ok { color: var(--success); margin: 0; }
 .err { color: var(--danger); margin: 0; }
 </style>
