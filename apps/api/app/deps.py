@@ -377,12 +377,25 @@ def get_care_service() -> CareService:
                 ca_bundle=settings.max_ca_bundle_file,
             )
         )
+        from packages.messaging.vk.adapter import MockVkAdapter, VkBotAdapter
+
+        vk_adapter = (
+            MockVkAdapter()
+            if settings.vk_mode == "mock" or not settings.vk_community_token.strip()
+            else VkBotAdapter(
+                token=settings.vk_community_token,
+                group_id=settings.vk_group_id,
+                api_base=settings.vk_api_base,
+                api_version=settings.vk_api_version,
+            )
+        )
         _care_service = CareService(
             care_store=get_care_store(),
             dialogue=get_dialogue_store(),
             platform_store=get_platform_store(),
             profile_updater=profile_updater,
             max_adapter=max_adapter,
+            vk_adapter=vk_adapter,
         )
     return _care_service
 

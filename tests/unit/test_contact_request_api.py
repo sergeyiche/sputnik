@@ -170,11 +170,11 @@ def test_name_only_asks_for_contact_and_does_not_send(chat_client) -> None:
     session = "sess-api-name"
     first = _chat(client, "Перезвоните мне", session)
     assert first.status_code == 200
-    assert "Телефон, email, MAX или Telegram" in first.json()["answer"]
+    assert "Телефон, email, MAX или VK" in first.json()["answer"]
 
     second = _chat(client, "Меня зовут Анна", session)
     assert second.status_code == 200
-    assert "Телефон, email, MAX или Telegram" in second.json()["answer"]
+    assert "Телефон, email, MAX или VK" in second.json()["answer"]
     assert mailer.messages == []
 
 

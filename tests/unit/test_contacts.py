@@ -113,3 +113,15 @@ def test_cancel_and_confirm_phrases() -> None:
 def test_contact_slots_roundtrip() -> None:
     slots = ContactSlots(name="Анна", phone="+79991234567", telegram="@anna")
     assert ContactSlots.from_dict(slots.to_dict()) == slots
+
+
+def test_extracts_vk_link() -> None:
+    from packages.skills.contacts import extract_contacts
+
+    slots = extract_contacts("Мой VK: https://vk.com/anna_parkinson")
+    assert slots.vk == "@anna_parkinson"
+    assert slots.preferred_channel == "vk"
+
+    short = extract_contacts("Пишите во ВКонтакте: vk.me/anna")
+    assert short.vk == "@anna"
+    assert short.channel_hint == "vk"

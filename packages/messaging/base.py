@@ -13,6 +13,7 @@ class SendResult:
     status: str
     external_message_id: str = ""
     error: str = ""
+    error_code: str = ""
 
     @classmethod
     def sent(cls, external_message_id: str = "") -> "SendResult":
@@ -23,8 +24,16 @@ class SendResult:
         return cls(ok=True, status="mock_sent", external_message_id=external_message_id)
 
     @classmethod
-    def failed(cls, error: str) -> "SendResult":
-        return cls(ok=False, status="failed", error=error[:500])
+    def failed(cls, error: str, *, error_code: str = "") -> "SendResult":
+        return cls(ok=False, status="failed", error=error[:500], error_code=error_code)
+
+    @classmethod
+    def privacy(cls, error: str) -> "SendResult":
+        return cls(ok=False, status="privacy_restricted", error=error[:500])
+
+    @classmethod
+    def blocked(cls, error: str) -> "SendResult":
+        return cls(ok=False, status="blocked", error=error[:500])
 
 
 @dataclass(frozen=True)
@@ -38,6 +47,9 @@ class InboundUpdate:
     payload: str
     received_at: datetime
     raw: dict[str, Any] = field(default_factory=dict)
+    ref: str = ""
+    user_name: str = ""
+    event_id: str = ""
 
 
 class ChannelAdapter(Protocol):

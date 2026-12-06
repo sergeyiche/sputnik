@@ -168,6 +168,8 @@ def _format_contacts(slots: ContactSlots) -> str:
         lines.append(f"Telegram: {slots.telegram}")
     if slots.max:
         lines.append(f"MAX: {slots.max}")
+    if slots.vk:
+        lines.append(f"VK: {slots.vk}")
     return "\n".join(lines)
 
 

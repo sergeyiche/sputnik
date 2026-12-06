@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import re
 import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
 
 from apps.api.app.config import settings
 from apps.api.app.deps import (
@@ -22,6 +24,7 @@ from apps.api.app.deps import (
 from packages.care.models import DEFAULT_INTRO
 from packages.messaging.base import SendResult
 from packages.messaging.max.adapter import MaxBotAdapter, MockMaxAdapter
+from packages.messaging.vk.adapter import MockVkAdapter, VkBotAdapter
 from packages.platform.context import scope_var, tenant_var
 from packages.platform.host import RequestScope
 from packages.dialogue.store import DialogueStore
@@ -33,6 +36,10 @@ _SESSION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 MAX_WELCOME = (
     "{intro}. Готово, теперь я на связи. Могу продолжить тему или ответить на вопрос. "
     "Я не врач и не заменяю консультацию. Если не хотите получать сообщения — ответьте «стоп»."
+)
+VK_WELCOME = (
+    "{intro}. Готово, теперь я на связи. Могу продолжить тему или ответить на вопрос. "
+    "Я не врач и не заменяю консультацию. Если не хотите получать сообщения — напишите «стоп»."
 )
 
 
@@ -69,9 +76,174 @@ def _max_adapter() -> MaxBotAdapter:
     )
 
 
+def _vk_adapter() -> VkBotAdapter:
+    if settings.vk_mode == "mock" or not settings.vk_community_token.strip():
+        return MockVkAdapter()
+    return VkBotAdapter(
+        token=settings.vk_community_token,
+        group_id=settings.vk_group_id,
+        api_base=settings.vk_api_base,
+        api_version=settings.vk_api_version,
+    )
+
+
+def _vk_link(token: str) -> str:
+    name = settings.vk_community_name.strip()
+    if name:
+        return f"https://vk.me/{name}?ref={token}&ref_source=care"
+    if settings.vk_group_id.strip():
+        return f"https://vk.com/write-{settings.vk_group_id.strip()}?ref={token}&ref_source=care"
+    return f"https://vk.com/?ref={token}"
+
+
 def _require_dev() -> None:
     if not settings.care_dev_mode:
         raise HTTPException(status_code=404, detail="Not found")
+
+
+def _send_vk_welcome(
+    *,
+    tenant_id: int,
+    profile_id: int,
+    session_id: str,
+    user_id: str,
+    peer_id: str,
+    thread_id: int,
+    dialogue: DialogueStore,
+    care,
+) -> dict:
+    profile = care.get_profile(profile_id, tenant_id=tenant_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Профиль не найден")
+    care.link_session(profile.id, session_id, tenant_id=tenant_id, linked_by="vk")
+    care.bind_contact(
+        profile.id,
+        tenant_id=tenant_id,
+        channel="vk",
+        external_id=user_id,
+        external_chat_id=peer_id,
+    )
+    # Writing first is consent to replies, but not yet to proactive care.
+    # Proactive consent is recorded by message_allow or the widget 10-minute prompt.
+    intro = care.settings_for(tenant_id).intro_text or DEFAULT_INTRO
+    text = VK_WELCOME.format(intro=intro)
+    message_id = dialogue.record_assistant_message(
+        session_id,
+        tenant_id=tenant_id,
+        text=text,
+        channel="vk",
+        topic=profile.name or None,
+    )
+    if care.settings_for(tenant_id).shadow_mode:
+        send = SendResult(ok=True, status="shadow")
+    else:
+        send = _vk_adapter().send_text(peer_id, text)
+    care.record_message(
+        tenant_id=tenant_id,
+        profile_id=profile.id,
+        thread_id=thread_id,
+        session_id=session_id,
+        channel="vk",
+        direction="outbound",
+        text=text,
+        kind="system",
+        status=send.status,
+        dialogue_message_id=message_id,
+        external_message_id=send.external_message_id,
+        error=send.error,
+    )
+    care.event(
+        tenant_id=tenant_id,
+        kind="vk_bound",
+        profile_id=profile.id,
+        session_id=session_id,
+        payload={"thread_id": thread_id, "status": send.status},
+    )
+    return {"ok": send.ok, "session_id": session_id, "profile_id": profile.id, "thread_id": thread_id}
+
+
+def _start_vk_without_ref(*, user_id: str, peer_id: str, dialogue: DialogueStore, care) -> dict | None:
+    slug = settings.care_default_tenant_slug.strip()
+    if not slug:
+        logger.warning("VK message without ref and CARE_DEFAULT_TENANT_SLUG is empty")
+        return None
+    tenant = get_platform_store().get_by_slug(slug)
+    if tenant is None or tenant.status != "active":
+        logger.warning("VK default tenant %r is missing or inactive", slug)
+        return None
+    if not care.settings_for(tenant.id).enabled:
+        logger.info("VK start for tenant %s, care is disabled", tenant.slug)
+        return None
+    existing = care.thread_by_external_any(channel="vk", external_id=user_id)
+    if existing is not None:
+        return _send_vk_welcome(
+            tenant_id=tenant.id,
+            profile_id=existing.profile_id,
+            session_id=existing.dialogue_session_id,
+            user_id=user_id,
+            peer_id=peer_id,
+            thread_id=existing.id,
+            dialogue=dialogue,
+            care=care,
+        )
+    profile = care.create_profile(tenant.id, name="")
+    session_id = f"vk-{tenant.id}-{user_id}"
+    care.link_session(profile.id, session_id, tenant_id=tenant.id, linked_by="vk")
+    thread = care.upsert_thread(
+        tenant_id=tenant.id,
+        profile_id=profile.id,
+        channel="vk",
+        external_id=user_id,
+        external_chat_id=peer_id,
+        dialogue_session_id=session_id,
+    )
+    return _send_vk_welcome(
+        tenant_id=tenant.id,
+        profile_id=profile.id,
+        session_id=session_id,
+        user_id=user_id,
+        peer_id=peer_id,
+        thread_id=thread.id,
+        dialogue=dialogue,
+        care=care,
+    )
+
+
+def _bind_vk(*, token: str, user_id: str, peer_id: str, dialogue: DialogueStore, care) -> dict:
+    if not token:
+        raise HTTPException(status_code=400, detail="Нет токена привязки VK")
+    row = care.consume_link_token(token, channel="vk")
+    if row is None:
+        raise HTTPException(status_code=400, detail="Ссылка VK устарела или уже использована")
+    tenant_id = int(row["tenant_id"])
+    profile = care.get_profile(int(row["profile_id"]), tenant_id=tenant_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Профиль не найден")
+    if not care.settings_for(tenant_id).enabled:
+        raise HTTPException(status_code=409, detail="Забота выключена для организации")
+    session_id = row["session_id"] or f"vk-{tenant_id}-{user_id}"
+    thread = care.upsert_thread(
+        tenant_id=tenant_id,
+        profile_id=profile.id,
+        channel="vk",
+        external_id=user_id,
+        external_chat_id=peer_id,
+        dialogue_session_id=session_id,
+    )
+    return _send_vk_welcome(
+        tenant_id=tenant_id,
+        profile_id=profile.id,
+        session_id=session_id,
+        user_id=user_id,
+        peer_id=peer_id,
+        thread_id=thread.id,
+        dialogue=dialogue,
+        care=care,
+    )
+
+
+def _answer_vk(thread, user_text: str, dialogue: DialogueStore, care) -> int | None:
+    return _answer_thread(thread, user_text, dialogue, care, channel="vk", adapter=_vk_adapter())
 
 
 def _send_welcome(
@@ -391,14 +563,14 @@ def mock_message(
     return {"ok": True, "session_id": thread.dialogue_session_id, "message_id": answer_id}
 
 
-def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | None:
-    """Answer a MAX question through the tenant RAG pipeline and deliver it."""
+def _answer_thread(thread, user_text: str, dialogue: DialogueStore, care, *, channel: str, adapter) -> int | None:
+    """Answer a messenger question through the tenant RAG pipeline and deliver it."""
     tenant = get_platform_store().get_by_id(thread.tenant_id)
     if tenant is None or tenant.status != "active":
         return None
     settings_for_tenant = care.settings_for(thread.tenant_id)
     if not settings_for_tenant.enabled:
-        logger.info("MAX answer skipped: care disabled for tenant %s", tenant.slug)
+        logger.info("%s answer skipped: care disabled for tenant %s", channel, tenant.slug)
         return None
     scope_token = scope_var.set(
         RequestScope(kind="tenant", host=f"{tenant.slug}.{settings.platform_base_domain}", slug=tenant.slug)
@@ -414,7 +586,7 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
                 history = [
                     {"role": item.role, "content": item.content}
                     for item in items[-8:]
-                    if item.channel in {"widget", "max"} and item.role in {"user", "assistant"}
+                    if item.channel in {"widget", "max", "vk"} and item.role in {"user", "assistant"}
                 ]
             prompt = get_system_prompt_store().active_text()
             profile = care.get_profile(thread.profile_id, tenant_id=tenant.id)
@@ -435,13 +607,13 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
 
             answer = strip_citations(result.answer).strip()
         except Exception:
-            logger.exception("MAX RAG answer failed for thread %s", thread.id)
+            logger.exception("%s RAG answer failed for thread %s", channel, thread.id)
             answer = "Извините, не получилось обработать вопрос. Попробуйте, пожалуйста, ещё раз."
         answer_id = dialogue.record_assistant_message(
             thread.dialogue_session_id,
             tenant_id=tenant.id,
             text=answer[:4000],
-            channel="max",
+            channel=channel,
         )
         if settings_for_tenant.shadow_mode:
             care.record_message(
@@ -449,7 +621,7 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
                 profile_id=thread.profile_id,
                 thread_id=thread.id,
                 session_id=thread.dialogue_session_id,
-                channel="max",
+                channel=channel,
                 direction="outbound",
                 text=answer[:4000],
                 kind="dialog",
@@ -457,13 +629,14 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
                 dialogue_message_id=answer_id,
             )
             return answer_id
-        send = _max_adapter().send_text(thread.external_id, answer[:4000])
+        target = thread.external_chat_id or thread.external_id
+        send = adapter.send_text(target, answer[:4000])
         care.record_message(
             tenant_id=tenant.id,
             profile_id=thread.profile_id,
             thread_id=thread.id,
             session_id=thread.dialogue_session_id,
-            channel="max",
+            channel=channel,
             direction="outbound",
             text=answer[:4000],
             kind="dialog",
@@ -474,7 +647,7 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
         )
         care.event(
             tenant_id=tenant.id,
-            kind="max_answer_sent",
+            kind=f"{channel}_answer_sent",
             profile_id=thread.profile_id,
             session_id=thread.dialogue_session_id,
             payload={"thread_id": thread.id, "status": send.status},
@@ -483,6 +656,142 @@ def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | 
     finally:
         tenant_var.reset(tenant_token)
         scope_var.reset(scope_token)
+
+
+def _answer_max(thread, user_text: str, dialogue: DialogueStore, care) -> int | None:
+    return _answer_thread(thread, user_text, dialogue, care, channel="max", adapter=_max_adapter())
+
+
+@router.post("/webhooks/vk")
+async def vk_webhook(
+    request: Request,
+    dialogue: DialogueStore = Depends(get_dialogue_store),
+    care=Depends(get_care_store),
+) -> PlainTextResponse:
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Bad JSON") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Bad JSON")
+    if payload.get("type") == "confirmation":
+        if not settings.vk_callback_confirmation.strip():
+            raise HTTPException(status_code=503, detail="VK confirmation is not configured")
+        return PlainTextResponse(settings.vk_callback_confirmation.strip())
+
+    adapter = _vk_adapter()
+    if settings.vk_mode != "mock" and not adapter.verify_callback(
+        str(payload.get("secret") or ""),
+        settings.vk_callback_secret,
+    ):
+        raise HTTPException(status_code=403, detail="Bad webhook secret")
+    event_id = str(payload.get("event_id") or "")
+    if event_id and not care.remember_webhook_event(channel="vk", event_id=event_id):
+        return PlainTextResponse("ok")
+
+    update = adapter.parse_update(payload)
+    if update is None:
+        return PlainTextResponse("ok")
+
+    if update.kind == "message":
+        thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if update.ref:
+            try:
+                _bind_vk(
+                    token=update.ref,
+                    user_id=update.external_id,
+                    peer_id=update.external_chat_id,
+                    dialogue=dialogue,
+                    care=care,
+                )
+                thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+            except HTTPException as exc:
+                logger.warning("VK link binding failed: %s", exc.detail)
+        if thread is None:
+            _start_vk_without_ref(
+                user_id=update.external_id,
+                peer_id=update.external_chat_id,
+                dialogue=dialogue,
+                care=care,
+            )
+            thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None:
+            user_message_id = dialogue.record_user_message(
+                thread.dialogue_session_id,
+                tenant_id=thread.tenant_id,
+                text=update.text,
+                channel="vk",
+                topic=update.text[:200],
+            )
+            try:
+                care.record_message(
+                    tenant_id=thread.tenant_id,
+                    profile_id=thread.profile_id,
+                    thread_id=thread.id,
+                    session_id=thread.dialogue_session_id,
+                    channel="vk",
+                    direction="inbound",
+                    text=update.text,
+                    kind="dialog",
+                    status="received",
+                    dialogue_message_id=user_message_id,
+                    external_message_id=update.external_message_id,
+                )
+            except Exception:
+                logger.info("duplicate VK inbound %s", update.external_message_id)
+            asyncio.create_task(asyncio.to_thread(_answer_vk, thread, update.text, dialogue, care))
+        return PlainTextResponse("ok")
+
+    if update.kind == "allow":
+        thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is None:
+            _start_vk_without_ref(
+                user_id=update.external_id,
+                peer_id=update.external_chat_id or update.external_id,
+                dialogue=dialogue,
+                care=care,
+            )
+            thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None:
+            care.add_consent(
+                thread.profile_id,
+                tenant_id=thread.tenant_id,
+                scope="care_messaging",
+                channel="vk",
+                granted=True,
+                text_version="care-v1",
+                source="vk_message_allow",
+            )
+        return PlainTextResponse("ok")
+
+    if update.kind == "deny":
+        thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None:
+            care.set_thread_status(thread.id, status="blocked")
+            care.add_consent(
+                thread.profile_id,
+                tenant_id=thread.tenant_id,
+                scope="care_messaging",
+                channel="vk",
+                granted=False,
+                text_version="care-v1",
+                source="vk_message_deny",
+            )
+        return PlainTextResponse("ok")
+
+    if update.kind == "typing":
+        thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None:
+            care.upsert_presence(
+                thread.dialogue_session_id,
+                tenant_id=thread.tenant_id,
+                widget_open=False,
+                visible=True,
+                typing=True,
+            )
+        return PlainTextResponse("ok")
+
+    return PlainTextResponse("ok")
 
 
 @router.post("/webhooks/max")

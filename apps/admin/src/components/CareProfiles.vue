@@ -29,6 +29,7 @@ const CONTACT_LABELS: Record<string, string> = {
   phone: 'Телефон',
   email: 'Email',
   max: 'MAX',
+  vk: 'VK',
 }
 
 const CONTACT_STATUS: Record<string, string> = {
@@ -395,6 +396,11 @@ h4 {
 .badge--channel {
   background: #eef2ff;
   color: #3730a3;
+}
+
+.badge--vk {
+  background: #e8f0fe;
+  color: #1d4ed8;
 }
 
 .badge--active {

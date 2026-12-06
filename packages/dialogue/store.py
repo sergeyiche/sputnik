@@ -582,11 +582,11 @@ def _message(row: sqlite3.Row) -> DialogueMessage:
 
 def _clean_channel(value: str | None) -> str:
     channel = (value or "").strip().lower()
-    return channel if channel in {"widget", "max", "sms", "email"} else "widget"
+    return channel if channel in {"widget", "max", "vk", "sms", "email"} else "widget"
 
 
 def _channels(raw: str | None) -> list[str]:
-    order = {"widget": 0, "max": 1, "sms": 2, "email": 3}
+    order = {"widget": 0, "max": 1, "vk": 2, "sms": 3, "email": 4}
     result: set[str] = set()
     for item in (raw or "").split(","):
         if item.strip():

@@ -253,3 +253,61 @@ def test_l2_outreach_uses_bound_max_thread(care_env) -> None:
     delivery = care.delivery_for_session(sid, tenant_id=tenant.id)
     assert delivery[messages[-1].id].kind == "outreach"
     assert delivery[messages[-1].id].status == "mock_sent"
+
+
+def test_l2_outreach_uses_bound_vk_thread(care_env) -> None:
+    from packages.messaging.vk.adapter import MockVkAdapter
+
+    platform, tenant, dialogue, care, _ = care_env
+    care.update_settings(
+        tenant.id,
+        enabled=True,
+        nudge_enabled=False,
+        contact_ask_enabled=True,
+        shadow_mode=False,
+        contact_ask_delay_seconds=600,
+    )
+    sid = _session(dialogue, tenant.id, "care-vk-outreach-0001", "Хочу спросить про упражнения")
+    profile = care.create_profile(tenant.id, name="Анна")
+    care.link_session(profile.id, sid, tenant_id=tenant.id)
+    care.upsert_contact(
+        profile.id,
+        tenant_id=tenant.id,
+        channel="vk",
+        value="vk.com/anna",
+        normalized="anna",
+        status="bound",
+        external_id="77",
+        external_chat_id="77",
+    )
+    care.add_consent(
+        profile.id,
+        tenant_id=tenant.id,
+        scope="care_messaging",
+        channel="vk",
+        granted=True,
+        text_version="care-v1",
+        source="test",
+    )
+    care.upsert_thread(
+        tenant_id=tenant.id,
+        profile_id=profile.id,
+        channel="vk",
+        external_id="77",
+        external_chat_id="77",
+        dialogue_session_id=sid,
+    )
+    service = CareService(
+        care_store=care,
+        dialogue=dialogue,
+        platform_store=platform,
+        vk_adapter=MockVkAdapter(),
+    )
+    now = datetime.now(UTC) + timedelta(minutes=11)
+    service.planner_tick(now=now)
+    service.worker_tick(now=now)
+    messages = dialogue.get(sid, tenant_id=tenant.id).messages
+    assert messages[-1].channel == "vk"
+    delivery = care.delivery_for_session(sid, tenant_id=tenant.id)
+    assert delivery[messages[-1].id].kind == "outreach"
+    assert delivery[messages[-1].id].status == "mock_sent"

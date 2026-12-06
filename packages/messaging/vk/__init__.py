@@ -1,0 +1,1 @@
+"""VK community bot adapter."""

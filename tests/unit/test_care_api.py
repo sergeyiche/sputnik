@@ -24,6 +24,10 @@ def care_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "platform_base_domain", "spootnik.ru")
     monkeypatch.setattr(settings, "care_dev_mode", True)
     monkeypatch.setattr(settings, "max_mode", "mock")
+    monkeypatch.setattr(settings, "vk_mode", "mock")
+    monkeypatch.setattr(settings, "vk_callback_secret", "vk-secret")
+    monkeypatch.setattr(settings, "vk_callback_confirmation", "vk-confirm")
+    monkeypatch.setattr(settings, "care_default_tenant_slug", "acme")
     deps.reset_platform_store()
     platform = PlatformStore(tmp_path / "platform.db")
     tenant = platform.register(slug="acme", name="Acme", email="info@acme.org", password="secret123")
@@ -225,3 +229,91 @@ def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
     assert loaded is not None
     assert loaded.messages[-1].channel == "max"
     assert "Ответ RAG" in loaded.messages[-1].content
+
+
+def test_vk_confirmation_and_secret(care_client, monkeypatch) -> None:
+    client, *_ = care_client
+    confirmation = client.post("/v1/care/webhooks/vk", json={"type": "confirmation"})
+    assert confirmation.status_code == 200
+    assert confirmation.text == "vk-confirm"
+
+    monkeypatch.setattr(settings, "vk_mode", "callback")
+    monkeypatch.setattr(settings, "vk_community_token", "token")
+    bad = client.post("/v1/care/webhooks/vk", json={"type": "unsupported", "secret": "bad"})
+    assert bad.status_code == 403
+    good = client.post("/v1/care/webhooks/vk", json={"type": "unsupported", "secret": "vk-secret"})
+    assert good.status_code == 200 and good.text == "ok"
+
+
+def test_vk_message_creates_thread_and_is_deduplicated(care_client) -> None:
+    client, _, tenant, dialogue, care = care_client
+    payload = {
+        "type": "message_new",
+        "event_id": "vk-evt-1",
+        "group_id": "mock",
+        "object": {
+            "message": {
+                "from_id": 77,
+                "peer_id": 77,
+                "id": 100,
+                "text": "Что помогает при треморе?",
+                "date": 1790000000,
+            }
+        },
+    }
+    response = client.post("/v1/care/webhooks/vk", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.text == "ok"
+    thread = care.thread_by_external_any(channel="vk", external_id="77")
+    assert thread is not None
+    loaded = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    assert any(item.channel == "vk" and item.role == "user" for item in loaded.messages)
+
+    before = len(loaded.messages)
+    again = client.post("/v1/care/webhooks/vk", json=payload)
+    assert again.status_code == 200 and again.text == "ok"
+    loaded_again = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded_again is not None
+    assert len(loaded_again.messages) == before
+
+
+def test_vk_question_gets_rag_answer(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+    from packages.rag.pipeline import RAGResponse
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Prompt:
+        def active_text(self):
+            return "Ты — Спутник."
+
+    class _Rag:
+        def query(self, question, history=None, **kwargs):
+            return RAGResponse(answer="Ответ RAG для VK.", sources=[], chunks_used=1)
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", lambda: _Rag())
+    monkeypatch.setattr(care_module, "get_system_prompt_store", lambda: _Prompt())
+    care.update_settings(tenant.id, enabled=True, shadow_mode=False)
+    payload = {
+        "type": "message_new",
+        "event_id": "vk-evt-answer-1",
+        "group_id": "mock",
+        "object": {
+            "message": {
+                "from_id": 88,
+                "peer_id": 88,
+                "id": 101,
+                "text": "Что помогает при треморе?",
+            }
+        },
+    }
+    assert client.post("/v1/care/webhooks/vk", json=payload).status_code == 200
+    thread = care.thread_by_external_any(channel="vk", external_id="88")
+    assert thread is not None
+    answer_id = care_module._answer_vk(thread, "Что помогает при треморе?", dialogue, care)
+    assert answer_id is not None
+    loaded = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    assert loaded.messages[-1].channel == "vk"
+    assert "Ответ RAG для VK" in loaded.messages[-1].content

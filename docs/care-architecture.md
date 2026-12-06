@@ -35,6 +35,7 @@
 | Карточка: LLM-обновление, digest, факты, consent | ✅ код; включается `CARE_PROFILE_UPDATER_ENABLED` | `packages/care/profile.py` |
 | L2.1: outreach в привязанный MAX, invite при непривязанном | ✅ | `packages/care/service.py` |
 | MAX long polling (dev) | ✅ | `packages/care/max_polling.py` |
+| VK-бот (второй канал) | 🚧 базовая реализация (mock); токен/Callback — после доступа | [`docs/vk-bot-plan.md`](vk-bot-plan.md) |
 | MAX webhook (prod) | ⏳ ждёт деплой HTTPS-хоста и подписку | `apps/api/app/api/routes/care.py` |
 | L2.2: входящие MAX → RAG-ответы (текст) | ✅ | `apps/api/app/api/routes/care.py`, `packages/care/max_polling.py` |
 | SMS-провайдер, sender name, входящие | ❌ | этап 5 |
@@ -957,6 +958,97 @@ X-Session-Id: ...
 - Виджет хранит его в `localStorage` (`sputnik_care_token`) и шлёт заголовком `X-Care-Token`.
 - Токен — псевдонимный bearer; не содержит ПДн; TTL 1 год; отзывается при удалении профиля.
 - Если токена нет, но пользователь дал тот же телефон/email — профили сливаются по `(tenant_id, channel, normalized)`.
+
+### 8.5. Неактивность и браузерные уведомления
+
+Сейчас 3-минутный nudge — **серверный** и отправляется только когда виджет открыт
+(`care_presence.widget_open && visible`). Если чат закрыт, но вкладка сайта открыта,
+пользователь ничего не увидит. Для уведомлений нужно разделить «страница открыта»,
+«чат открыт» и «вкладка видима».
+
+**Определение неактивности**
+
+```
+last_activity = max(last_user_message_at, last_typing_at)
+idle = now - last_activity >= 180s
+```
+
+- `last_user_message_at` — единственный надёжный якорь: сообщение пользователя.
+- `last_typing_at` — необязательный soft-reset: печатает → nudge откладывается на 30 с,
+  но не больше 2 раз.
+- Новое сообщение создаёт новое поколение (`anchor_message_id`); старая задача
+  помечается `skipped`.
+- Ответ ассистента, открытие чата и heartbeat **не** сбрасывают таймер.
+- Nudge отправляется, только если в сессии был хотя бы один вопрос пользователя:
+  иначе бот «здоровается» с каждым посетителем через 3 минуты.
+- Один nudge на `anchor_message_id`; лимит 2 на сессию; «стоп»/кризис/пауза — блокируют.
+
+**Три поверхности доставки**
+
+| Ситуация | Что делаем |
+|---|---|
+| Чат открыт и вкладка видима | nudge появляется сообщением в чате (как сейчас) |
+| Чат закрыт, страница открыта | badge/пузырь у лаунчера + (если разрешено) `Notification` |
+| Вкладка скрыта или закрыта | Web Push через service worker (если подписка есть), иначе badge при возврате |
+
+**Presence**
+
+Расширить `POST /v1/care/presence`:
+
+```json
+{"page_open": true, "chat_open": false, "visible": true, "typing": false,
+ "notifications": "granted|denied|default"}
+```
+
+`care_presence` хранит `page_open`, `chat_open`, `visible`, `last_seen_at`,
+`last_typing_at`. `is_present()` для nudge в чате = `chat_open && visible`;
+для уведомления = `page_open` (даже если вкладка скрыта — решает браузер).
+
+**In-page Notification API (фаза 1)**
+
+- Разрешение запрашивать **только по жесту**: после первого сообщения пользователя
+  или по кнопке «Получать уведомления»; не на `load`.
+- При отказе — не переспрашивать, показывать badge у лаунчера.
+- `new Notification("Спутник", {body, tag: "nudge:<session>:<anchor>", icon})`;
+  `onclick` → `window.focus(); widget.open(); notification.close()`.
+- Если нужен одинаковый клик и из скрытой вкладки — `registration.showNotification`
+  через service worker.
+- Текст без медицинских деталей: «Спутник ждёт продолжения разговора. Вернуться в чат?»
+  Лучше не показывать диагноз/препараты на экране блокировки.
+- Дедупликация по `tag`; не больше одного уведомления на anchor.
+- Тихие часы 21:00–10:00 (настраивается) — уведомления не показываем, badge остаётся.
+
+**Web Push (фаза 2, если нужна закрытая вкладка)**
+
+- `service-worker.js` + `pushManager.subscribe` с VAPID public key.
+- Таблица `push_subscriptions` (endpoint, p256dh, auth, profile_id/session, created_at).
+- Backend `pywebpush`; отправка на 3-й минуте, если `page_open=false`.
+- Клик открывает URL виджета/чата.
+- Ограничения: HTTPS, разрешение, iOS Safari — только установленное PWA; push-сервис
+  может быть внешним (юридически — отдельная оценка). Поэтому Web Push — отдельная фаза,
+  не блокирующая in-page уведомления.
+
+**Что меняется в коде**
+
+- `apps/widget/src/composables/usePresence.ts` — heartbeat на уровне страницы, не только
+  при открытом чате; `chat_open`, `visible`, `typing`, `Notification.permission`.
+- `apps/widget/src/composables/useChat.ts` — не останавливать presence при закрытии чата;
+  poll продолжается, пока страница открыта.
+- `apps/api/app/api/routes/care.py` — `presence` принимает `page_open/chat_open`;
+  `/poll` отдаёт `care_kind` и `anchor_message_id` для dedupe.
+- `packages/care/service.py` — `_nudge` проверяет `page_open`, а не только `chat_open`;
+  решает, вставлять сообщение в чат и/или создавать notification-запись.
+- `packages/care/store.py` — `care_presence` + `care_notifications` (или поля в
+  `care_messages`); для Web Push — `push_subscriptions`.
+
+**Тесты**
+
+- 3 минуты тишины при открытом чате → сообщение, без OS-уведомления.
+- Чат закрыт, страница открыта, permission granted → одно `Notification`, tag совпадает.
+- Permission denied → badge, без `Notification`.
+- Вкладка скрыта/закрыта → Web Push (если фаза 2), иначе badge при возврате.
+- Новое сообщение до 3:00 → уведомления нет; после nudge → повторно нет.
+- «Стоп»/кризис/тихие часы → нет уведомления.
 
 ---
 

@@ -16,10 +16,10 @@ logger = logging.getLogger(__name__)
 
 CONTACT_ASK_TEXT = (
     "Напишите, как вас зовут, и оставьте номер телефона или контакт "
-    "в мессенджере MAX, чтобы оставаться на связи. Если захотите продолжить — я рядом."
+    "в MAX или VK, чтобы оставаться на связи. Если захотите продолжить — я рядом."
 )
 CONTACT_ASK_WITH_NAME_TEXT = (
-    "Если удобно, оставьте номер телефона или контакт в MAX, чтобы оставаться на связи. "
+    "Если удобно, оставьте номер телефона или контакт в MAX или VK, чтобы оставаться на связи. "
     "Если захотите продолжить — я рядом."
 )
 CONSENT_ADDON = (
@@ -39,6 +39,7 @@ class CareService:
         nudge_generator: Callable[[str, str], str] | None = None,
         profile_updater=None,
         max_adapter=None,
+        vk_adapter=None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self.care = care_store
@@ -47,6 +48,7 @@ class CareService:
         self._nudge_generator = nudge_generator
         self._profile_updater = profile_updater
         self._max_adapter = max_adapter
+        self._vk_adapter = vk_adapter
         self._now = now or (lambda: datetime.now(UTC))
 
     # -- public hooks -----------------------------------------------------
@@ -138,6 +140,28 @@ class CareService:
                     text_version="care-v1",
                     source=consent_source,
                 )
+        if slots.vk:
+            handle = slots.vk.strip().lstrip("@").lower()
+            if handle:
+                self.care.upsert_contact(
+                    profile.id,
+                    tenant_id=tenant_id,
+                    channel="vk",
+                    value=slots.vk,
+                    normalized=handle,
+                    source=source,
+                )
+                saved += 1
+                if asked_recently:
+                    self.care.add_consent(
+                        profile.id,
+                        tenant_id=tenant_id,
+                        scope="care_messaging",
+                        channel="vk",
+                        granted=True,
+                        text_version="care-v1",
+                        source=consent_source,
+                    )
         if slots.max:
             handle = slots.max.strip().lstrip("@").lower()
             if handle:
@@ -420,6 +444,15 @@ class CareService:
         """L2.1: first message in a bound MAX thread, or an invite to bind it."""
         contacts = self.care.contact_for_profile(profile.id, tenant_id=task.tenant_id)
         max_contact = next((item for item in contacts if item.channel == "max"), None)
+        vk_contact = next((item for item in contacts if item.channel == "vk"), None)
+        priority = list(settings.channel_priority)
+        prefer_vk = vk_contact is not None and (
+            max_contact is None
+            or ("vk" in priority and "max" in priority and priority.index("vk") < priority.index("max"))
+        )
+        if prefer_vk:
+            self._outreach_vk(profile, task, settings, current, vk_contact)
+            return
         if max_contact is None:
             return
         thread = self.care.thread_for_session(task.session_id, tenant_id=task.tenant_id, channel="max")
@@ -528,6 +561,124 @@ class CareService:
             session_id=task.session_id,
             payload={"thread_id": thread.id, "status": send.status},
         )
+
+    def _outreach_vk(self, profile, task: CareTask, settings: CareSettings, current: datetime, contact) -> None:
+        thread = self.care.thread_for_session(task.session_id, tenant_id=task.tenant_id, channel="vk")
+        if thread is None and contact.external_id:
+            thread = self.care.thread_by_external(
+                tenant_id=task.tenant_id,
+                channel="vk",
+                external_id=contact.external_id,
+            )
+        if thread is None or not contact.external_id:
+            if contact.status == "unverified":
+                token = self.care.create_link_token(
+                    tenant_id=task.tenant_id,
+                    profile_id=profile.id,
+                    channel="vk",
+                    session_id=task.session_id,
+                )
+                text = (
+                    f"{settings.intro_text}. Чтобы продолжить во ВКонтакте, напишите боту: "
+                    f"{self._vk_link(token)} "
+                    "Ссылка действует час."
+                )
+                if settings.shadow_mode:
+                    self.care.record_message(
+                        tenant_id=task.tenant_id,
+                        profile_id=profile.id,
+                        session_id=task.session_id,
+                        channel="widget",
+                        direction="outbound",
+                        text=text,
+                        kind="invite",
+                        status="shadow",
+                    )
+                    return
+                if self.care.is_present(task.session_id, ttl_seconds=60):
+                    message_id = self.dialogue.record_assistant_message(
+                        task.session_id,
+                        tenant_id=task.tenant_id,
+                        text=text,
+                        channel="widget",
+                    )
+                    self.care.record_message(
+                        tenant_id=task.tenant_id,
+                        profile_id=profile.id,
+                        session_id=task.session_id,
+                        channel="widget",
+                        direction="outbound",
+                        text=text,
+                        kind="invite",
+                        status="sent",
+                        dialogue_message_id=message_id,
+                    )
+            return
+        if not self.care.has_consent(profile.id, tenant_id=task.tenant_id, scope="care_messaging", channel="vk"):
+            return
+        if self._vk_adapter is None:
+            return
+        last = self.dialogue.last_user_message(task.session_id, tenant_id=task.tenant_id)
+        topic = " ".join((last.content if last else "").split())[:140]
+        name = f", {profile.name}" if profile.name else ""
+        text = (
+            f"Здравствуйте{name}! {settings.intro_text}. "
+            + (f"Вы ранее интересовались «{topic}». " if topic else "")
+            + "Если хотите, продолжим — я рядом. Если не хотите получать сообщения — напишите «стоп»."
+        )
+        if settings.shadow_mode:
+            self.care.record_message(
+                tenant_id=task.tenant_id,
+                profile_id=profile.id,
+                thread_id=thread.id,
+                session_id=task.session_id,
+                channel="vk",
+                direction="outbound",
+                text=text,
+                kind="outreach",
+                status="shadow",
+            )
+            return
+        message_id = self.dialogue.record_assistant_message(
+            task.session_id,
+            tenant_id=task.tenant_id,
+            text=text,
+            channel="vk",
+        )
+        send = self._vk_adapter.send_text(contact.external_chat_id or contact.external_id, text)
+        self.care.record_message(
+            tenant_id=task.tenant_id,
+            profile_id=profile.id,
+            thread_id=thread.id,
+            session_id=task.session_id,
+            channel="vk",
+            direction="outbound",
+            text=text,
+            kind="outreach",
+            status=send.status,
+            dialogue_message_id=message_id,
+            external_message_id=send.external_message_id,
+            error=send.error,
+        )
+        if send.status in {"privacy_restricted", "blocked"}:
+            self.care.event(
+                tenant_id=task.tenant_id,
+                kind="vk_privacy_restricted",
+                profile_id=profile.id,
+                session_id=task.session_id,
+                payload={"error": send.error},
+            )
+
+    def _vk_link(self, token: str) -> str:
+        import os
+
+        name = os.getenv("VK_COMMUNITY_NAME", "").strip()
+        if name:
+            return f"https://vk.me/{name}?ref={token}&ref_source=care"
+        group_id = os.getenv("VK_GROUP_ID", "").strip()
+        if group_id:
+            return f"https://vk.com/write-{group_id}?ref={token}&ref_source=care"
+        return f"https://vk.com/?ref={token}"
 
     def _bot_username(self) -> str:
         import os

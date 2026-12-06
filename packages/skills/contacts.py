@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from packages.platform.emails import valid_email
 
-CHANNELS = ("phone", "email", "telegram", "max")
+CHANNELS = ("phone", "email", "max", "vk", "telegram")
 
 _PHONE_11 = re.compile(
     r"(?<![\d+])(?:\+7|8|7)[\s\-()]*(\d{3})[\s\-()]*(\d{3})[\s\-()]*(\d{2})[\s\-()]*(\d{2})(?!\d)"
@@ -33,9 +33,14 @@ _MAX_LINK = re.compile(
     r"(?:https?://)?max\.ru/([A-Za-z0-9_.\-]{2,64})",
     re.IGNORECASE,
 )
+_VK_LINK = re.compile(
+    r"(?:https?://)?(?:m\.)?(?:vk\.com|vk\.me|vk\.ru)/([A-Za-z0-9_.\-]{2,64})",
+    re.IGNORECASE,
+)
 _USERNAME = re.compile(r"(?<![\w@])@([A-Za-z][A-Za-z0-9_]{2,31})")
 _TELEGRAM_WORD = re.compile(r"(?:телеграм|telegram|телега|\bтг\b|\btg\b)", re.IGNORECASE)
 _MAX_WORD = re.compile(r"(?:\bмакс\b|\bmax\b|мессенджер\s+max)", re.IGNORECASE)
+_VK_WORD = re.compile(r"(?:вконтакте|вк\b|\bvk\b|vk\.com|vk\.me)", re.IGNORECASE)
 
 _NAME = re.compile(
     r"(?:меня\s+зовут|моё\s+имя|мое\s+имя|зовут\s+меня|фамилия\s+имя)\s+"
@@ -147,6 +152,7 @@ class ContactSlots:
     email: str = ""
     telegram: str = ""
     max: str = ""
+    vk: str = ""
     handle: str = ""
     channel_hint: str = ""
     organization: str = ""
@@ -172,6 +178,7 @@ class ContactSlots:
             "email": self.email,
             "telegram": self.telegram,
             "max": self.max,
+            "vk": self.vk,
             "handle": self.handle,
             "organization": self.organization,
             "kind": self.kind,
@@ -192,6 +199,7 @@ class ContactSlots:
             email=value("email"),
             telegram=value("telegram"),
             max=value("max"),
+            vk=value("vk"),
             handle=value("handle"),
             organization=value("organization"),
             kind=value("kind") or "other",
@@ -261,6 +269,8 @@ def _preferred_channel(text: str, slots: ContactSlots) -> str:
         return "telegram" if slots.telegram else slots.contact_channel
     if _MAX_WORD.search(text):
         return "max" if slots.max else slots.contact_channel
+    if _VK_WORD.search(text) or _VK_LINK.search(text):
+        return "vk" if slots.vk else slots.contact_channel
     return slots.contact_channel
 
 
@@ -278,6 +288,7 @@ def extract_contacts(text: str) -> ContactSlots:
 
     telegram = ""
     max_contact = ""
+    vk_contact = ""
     handle = ""
 
     tg_link = _TELEGRAM_LINK.search(raw)
@@ -286,14 +297,19 @@ def extract_contacts(text: str) -> ContactSlots:
     max_link = _MAX_LINK.search(raw)
     if max_link:
         max_contact = f"@{max_link.group(1).lstrip('@')}"
+    vk_link = _VK_LINK.search(raw)
+    if vk_link:
+        vk_contact = f"@{vk_link.group(1).lstrip('@')}"
 
     usernames = [f"@{m.group(1)}" for m in _USERNAME.finditer(raw)]
-    if usernames and not telegram and not max_contact:
+    if usernames and not telegram and not max_contact and not vk_contact:
         candidate = usernames[0]
-        if _TELEGRAM_WORD.search(raw) and not _MAX_WORD.search(raw):
+        if _TELEGRAM_WORD.search(raw) and not _MAX_WORD.search(raw) and not _VK_WORD.search(raw):
             telegram = candidate
-        elif _MAX_WORD.search(raw) and not _TELEGRAM_WORD.search(raw):
+        elif _MAX_WORD.search(raw) and not _TELEGRAM_WORD.search(raw) and not _VK_WORD.search(raw):
             max_contact = candidate
+        elif _VK_WORD.search(raw) and not _TELEGRAM_WORD.search(raw) and not _MAX_WORD.search(raw):
+            vk_contact = candidate
         elif _TELEGRAM_WORD.search(raw) and _MAX_WORD.search(raw):
             telegram = candidate
         else:
@@ -323,6 +339,8 @@ def extract_contacts(text: str) -> ContactSlots:
         channel_hint = "telegram"
     elif _MAX_WORD.search(raw):
         channel_hint = "max"
+    elif _VK_WORD.search(raw) or _VK_LINK.search(raw):
+        channel_hint = "vk"
 
     slots = ContactSlots(
         name=name,
@@ -330,6 +348,7 @@ def extract_contacts(text: str) -> ContactSlots:
         email=email,
         telegram=telegram,
         max=max_contact,
+        vk=vk_contact,
         handle=handle,
         channel_hint=channel_hint,
         organization=organization,
@@ -346,12 +365,15 @@ def merge_contacts(base: ContactSlots, new: ContactSlots) -> ContactSlots:
     handle = pick(base.handle, new.handle)
     telegram = pick(base.telegram, new.telegram)
     max_contact = pick(base.max, new.max)
+    vk_contact = pick(base.vk, new.vk)
     hint = new.channel_hint or base.channel_hint
-    if handle and not telegram and not max_contact:
+    if handle and not telegram and not max_contact and not vk_contact:
         if hint == "telegram":
             telegram, handle = handle, ""
         elif hint == "max":
             max_contact, handle = handle, ""
+        elif hint == "vk":
+            vk_contact, handle = handle, ""
 
     strong = {"partnership", "organization", "caregiver"}
     kind = base.kind if base.kind in strong else (new.kind or base.kind or "patient")
@@ -361,6 +383,7 @@ def merge_contacts(base: ContactSlots, new: ContactSlots) -> ContactSlots:
         email=pick(base.email, new.email),
         telegram=telegram,
         max=max_contact,
+        vk=vk_contact,
         handle=handle,
         channel_hint=hint,
         organization=pick(base.organization, new.organization),
@@ -398,4 +421,6 @@ def resolve_handle(slots: ContactSlots, text: str) -> ContactSlots:
         return replace(slots, telegram=slots.handle, handle="", preferred_channel="telegram")
     if _MAX_WORD.search(lowered):
         return replace(slots, max=slots.handle, handle="", preferred_channel="max")
+    if _VK_WORD.search(lowered):
+        return replace(slots, vk=slots.handle, handle="", preferred_channel="vk")
     return slots

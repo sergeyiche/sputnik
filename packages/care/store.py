@@ -1055,6 +1055,17 @@ class CareStore:
             conn.execute("UPDATE care_link_tokens SET used_at = ? WHERE id = ?", (now.isoformat(), row["id"]))
         return dict(row)
 
+    def remember_webhook_event(self, *, channel: str, event_id: str) -> bool:
+        """Return True when the event is new; False for a duplicate delivery."""
+        if not event_id:
+            return True
+        with self._lock, self._session() as conn:
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO care_webhook_events (channel, event_id, created_at) VALUES (?, ?, ?)",
+                (_clean_channel(channel), event_id, now_iso()),
+            )
+        return bool(cursor.rowcount)
+
     # -- events -----------------------------------------------------------
 
     def event(
@@ -1286,6 +1297,13 @@ class CareStore:
                     ON care_messages (channel, external_message_id)
                     WHERE external_message_id <> '';
 
+                CREATE TABLE IF NOT EXISTS care_webhook_events (
+                    channel TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (channel, event_id)
+                );
+
                 CREATE TABLE IF NOT EXISTS care_events (
                     id INTEGER PRIMARY KEY,
                     tenant_id INTEGER NOT NULL,
@@ -1317,7 +1335,7 @@ class CareStore:
                     sms_enabled INTEGER NOT NULL DEFAULT 0,
                     sms_sender TEXT NOT NULL DEFAULT '',
                     sms_max_chars INTEGER NOT NULL DEFAULT 160,
-                    channel_priority_json TEXT NOT NULL DEFAULT '["max","sms","email"]',
+                    channel_priority_json TEXT NOT NULL DEFAULT '["max","vk","sms","email"]',
                     updated_at TEXT NOT NULL
                 );
                 """
@@ -1333,7 +1351,7 @@ def _settings(row: sqlite3.Row) -> CareSettings:
     try:
         priority = tuple(json.loads(row["channel_priority_json"] or "[]"))
     except (json.JSONDecodeError, TypeError):
-        priority = ("max", "sms", "email")
+        priority = ("max", "vk", "sms", "email")
     return CareSettings(
         tenant_id=int(row["tenant_id"]),
         enabled=bool(row["enabled"]),
@@ -1353,7 +1371,7 @@ def _settings(row: sqlite3.Row) -> CareSettings:
         sms_enabled=bool(row["sms_enabled"]),
         sms_sender=row["sms_sender"] or "",
         sms_max_chars=int(row["sms_max_chars"]),
-        channel_priority=priority or ("max", "sms", "email"),
+        channel_priority=priority or ("max", "vk", "sms", "email"),
         updated_at=row["updated_at"] or "",
     )
 
@@ -1499,12 +1517,12 @@ def _thread(row: sqlite3.Row) -> CareThread:
 
 def _clean_channel(value: str | None) -> str:
     channel = (value or "").strip().lower()
-    return channel if channel in {"widget", "max", "sms", "email"} else "widget"
+    return channel if channel in {"widget", "max", "vk", "sms", "email"} else "widget"
 
 
 def _contact_channel(value: str | None) -> str:
     channel = (value or "").strip().lower()
-    return channel if channel in {"phone", "email", "max", "telegram"} else "max"
+    return channel if channel in {"phone", "email", "max", "telegram", "vk"} else "max"
 
 
 def _max_status(current: str, candidate: str) -> str:

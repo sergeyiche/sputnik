@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     sms_sender: str = ""
     sms_webhook_secret: str = ""
 
+    # VK community bot
+    vk_mode: str = "mock"  # mock|callback|polling
+    vk_api_base: str = "https://api.vk.ru/method"
+    vk_api_version: str = "5.199"
+    vk_group_id: str = ""
+    vk_community_token: str = ""
+    vk_community_name: str = ""
+    vk_callback_secret: str = ""
+    vk_callback_confirmation: str = ""
+    vk_callback_url: str = ""
+
     @property
     def max_token(self) -> str:
         """Support both MAX_BOT_TOKEN and the bot-platform MAX_CHAT_BOT name."""

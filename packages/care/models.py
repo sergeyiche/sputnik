@@ -31,7 +31,7 @@ class CareSettings:
     sms_enabled: bool = False
     sms_sender: str = ""
     sms_max_chars: int = 160
-    channel_priority: tuple[str, ...] = ("max", "sms", "email")
+    channel_priority: tuple[str, ...] = ("max", "vk", "sms", "email")
     updated_at: str = ""
 
 

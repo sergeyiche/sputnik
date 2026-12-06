@@ -150,6 +150,7 @@ export PYTHONPATH="$(pwd)"
 | [`docs/care-architecture.md`](docs/care-architecture.md) | «Забота»: L1/L2, карточка, планировщик, MAX Bot API, SMS, mock |
 | [`docs/care-user-accounts.md`](docs/care-user-accounts.md) | Архив: почему отказались от Telegram и пользовательских аккаунтов MAX |
 | [`docs/care-consent.md`](docs/care-consent.md) | Черновик согласия на обработку ПДн и сообщения в MAX/SMS |
+| [`docs/vk-bot-plan.md`](docs/vk-bot-plan.md) | План подключения VK-бота: Callback API, Long Poll, messages.send, привязка |
 | [`docs/sandbox-onboarding.md`](docs/sandbox-onboarding.md) | Онбординг и песочница `ognivo` |
 | [`config/default_system_prompt.md`](config/default_system_prompt.md) | Нейтральный промпт новой организации |
 

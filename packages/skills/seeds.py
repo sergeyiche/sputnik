@@ -609,7 +609,7 @@ PARKINSON_WORKFLOW_SKILLS: list[dict[str, Any]] = [
             "перезвонить, оставить заявку, спрашивают «как связаться» или предлагают сотрудничество."
         ),
         "body": """## Что собираем
-- Контакт: телефон, email, MAX или Telegram.
+- Контакт: телефон, email, MAX или VK.
 - Имя, организация, суть обращения.
 
 ## Чего не делаем
@@ -634,11 +634,13 @@ PARKINSON_WORKFLOW_SKILLS: list[dict[str, Any]] = [
             "Оставьте мои контакты координатору",
             "Мой Telegram @anna_parkinson",
             "Пишите мне в MAX",
+            "Мой VK: vk.com/anna",
+            "Можно связаться во ВКонтакте",
         ],
         "config": {
             "steps": ["await_contact", "collect_contacts", "confirm", "send"],
             "required_slots": ["contact_channel"],
-            "contact_channels": ["phone", "email", "max", "telegram"],
+            "contact_channels": ["phone", "email", "max", "vk"],
             "recipient": "account_email",
             "require_explicit_intent": True,
             "require_confirm": False,
@@ -658,11 +660,11 @@ PARKINSON_WORKFLOW_SKILLS: list[dict[str, Any]] = [
                 "- Telegram: https://t.me/fondparkinson"
             ),
             "offer_text": (
-                "Если удобнее, оставьте свой телефон, email, MAX или Telegram — "
+                "Если удобнее, оставьте свой телефон, email, MAX или VK — "
                 "передам специалисту."
             ),
-            "ask_contact_text": "Как с вами связаться? Телефон, email, MAX или Telegram.",
-            "ambiguous_handle_question": "Это Telegram или MAX? Уточните, пожалуйста.",
+            "ask_contact_text": "Как с вами связаться? Телефон, email, MAX или VK.",
+            "ambiguous_handle_question": "Это MAX или VK? Уточните, пожалуйста.",
             "cancel_phrases": ["нет", "отмена", "не надо", "не отправляйте", "стоп", "передумал"],
             "confirm_phrases": ["да", "верно", "подтверждаю", "отправляйте", "передавайте"],
         },

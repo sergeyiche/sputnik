@@ -4,11 +4,12 @@ import { api, type SessionSummary, type SessionTranscript } from '../api'
 import { formatDate } from '../format'
 import { adminRoute, navigate } from '../router'
 
-type ChannelFilter = 'all' | 'widget' | 'max' | 'sms'
+type ChannelFilter = 'all' | 'widget' | 'max' | 'vk' | 'sms'
 
 const CHANNEL_LABELS: Record<string, string> = {
   widget: 'Виджет',
   max: 'MAX',
+  vk: 'VK',
   sms: 'SMS',
   email: 'Email',
 }
@@ -154,7 +155,7 @@ function channelsOf(item: SessionSummary): string[] {
 
     <div class="filters" role="group" aria-label="Фильтр по каналу">
       <button
-        v-for="filter in (['all', 'widget', 'max', 'sms'] as ChannelFilter[])"
+        v-for="filter in (['all', 'widget', 'max', 'vk', 'sms'] as ChannelFilter[])"
         :key="filter"
         type="button"
         class="filter"
@@ -396,6 +397,11 @@ function channelsOf(item: SessionSummary): string[] {
 .badge--max {
   background: #e8f7ee;
   color: #166534;
+}
+
+.badge--vk {
+  background: #e8f0fe;
+  color: #1d4ed8;
 }
 
 .badge--sms {

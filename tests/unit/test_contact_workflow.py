@@ -188,7 +188,7 @@ def test_ambiguous_username_then_max(tmp_path: Path) -> None:
 
     ambiguous = _plan(store, tenant.id, session, "@anna", skill)
     assert ambiguous is not None
-    assert "Telegram или MAX" in ambiguous.answer
+    assert "MAX или VK" in ambiguous.answer
 
     resolved = _plan(store, tenant.id, session, "макс", skill)
     assert resolved is not None
@@ -270,7 +270,7 @@ def test_info_with_ambiguous_handle_keeps_offer_mode(tmp_path: Path) -> None:
     assert turn is not None
     assert turn.mode == "direct"
     assert "info@fondparkinson.ru" in turn.answer
-    assert "Telegram или MAX" in turn.answer
+    assert "MAX или VK" in turn.answer
 
 
 def test_bare_no_cancels_active_run(tmp_path: Path) -> None:

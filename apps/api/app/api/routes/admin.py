@@ -930,7 +930,7 @@ def read_session(
         "topic": found.topic,
         "channels": [
             channel
-            for channel in ("widget", "max", "sms", "email")
+            for channel in ("widget", "max", "vk", "sms", "email")
             if any(item.channel == channel for item in found.messages)
         ],
         "profile_id": profile.id if profile else None,
@@ -1064,7 +1064,7 @@ def _mask_contact(value: str, channel: str) -> str:
     if channel == "email":
         local, _, domain = text.partition("@")
         return f"{local[:1]}***@{domain}" if domain else "***"
-    if channel == "max":
+    if channel in {"max", "vk"}:
         handle = text.lstrip("@")
         return f"@{handle[:2]}***" if handle else "—"
     return "***"
