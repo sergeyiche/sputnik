@@ -203,6 +203,21 @@ def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
     monkeypatch.setattr(care_module, "get_system_prompt_store", lambda: _Prompt())
     care.update_settings(tenant.id, enabled=True, shadow_mode=False)
 
+    class _Adapter:
+        def __init__(self):
+            self.target = ""
+            self.count = 0
+
+        def send_text(self, external_id, text, **kwargs):
+            self.target = external_id
+            self.count += 1
+            from packages.messaging.base import SendResult
+
+            return SendResult.sent(f"mid-test-{self.count}")
+
+    adapter = _Adapter()
+    monkeypatch.setattr(care_module, "_max_adapter", lambda: adapter)
+
     started = client.post(
         "/v1/care/mock/bot_started",
         headers=_headers(),
@@ -229,6 +244,7 @@ def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
     assert loaded is not None
     assert loaded.messages[-1].channel == "max"
     assert "Ответ RAG" in loaded.messages[-1].content
+    assert adapter.target == thread.external_id
 
 
 def test_vk_confirmation_and_secret(care_client, monkeypatch) -> None:

@@ -629,7 +629,9 @@ def _answer_thread(thread, user_text: str, dialogue: DialogueStore, care, *, cha
                 dialogue_message_id=answer_id,
             )
             return answer_id
-        target = thread.external_chat_id or thread.external_id
+        # MAX sends to user_id; VK sends to peer_id.  Do not use the MAX
+        # chat_id here: it is not accepted by messages.send?user_id=.
+        target = thread.external_id if channel == "max" else (thread.external_chat_id or thread.external_id)
         send = adapter.send_text(target, answer[:4000])
         care.record_message(
             tenant_id=tenant.id,
