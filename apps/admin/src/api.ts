@@ -196,6 +196,7 @@ export interface CareSettings {
   outreach_enabled: boolean
   shadow_mode: boolean
   intro_text: string
+  welcome_text: string
   sms_enabled: boolean
   sms_sender: string
   max_nudges_per_session: number

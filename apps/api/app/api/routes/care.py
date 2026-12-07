@@ -43,6 +43,16 @@ VK_WELCOME = (
 )
 
 
+def _render_welcome(tenant_settings, channel: str) -> str:
+    """Render the admin-edited welcome; ``{intro}`` is the only placeholder."""
+    intro = tenant_settings.intro_text or DEFAULT_INTRO
+    template = (tenant_settings.welcome_text or "").strip()
+    if template:
+        return template.replace("{intro}", intro)
+    fallback = MAX_WELCOME if channel == "max" else VK_WELCOME
+    return fallback.format(intro=intro)
+
+
 def _tenant():
     scope = scope_var.get()
     if scope.kind == "legacy":
@@ -125,8 +135,8 @@ def _send_vk_welcome(
     )
     # Writing first is consent to replies, but not yet to proactive care.
     # Proactive consent is recorded by message_allow or the widget 10-minute prompt.
-    intro = care.settings_for(tenant_id).intro_text or DEFAULT_INTRO
-    text = VK_WELCOME.format(intro=intro)
+    tenant_settings = care.settings_for(tenant_id)
+    text = _render_welcome(tenant_settings, "vk")
     message_id = dialogue.record_assistant_message(
         session_id,
         tenant_id=tenant_id,
@@ -134,7 +144,7 @@ def _send_vk_welcome(
         channel="vk",
         topic=profile.name or None,
     )
-    if care.settings_for(tenant_id).shadow_mode:
+    if tenant_settings.shadow_mode:
         send = SendResult(ok=True, status="shadow")
     else:
         send = _vk_adapter().send_text(peer_id, text)
@@ -268,8 +278,8 @@ def _send_welcome(
         external_id=user_id,
         external_chat_id=chat_id,
     )
-    intro = care.settings_for(tenant_id).intro_text or DEFAULT_INTRO
-    text = MAX_WELCOME.format(intro=intro)
+    tenant_settings = care.settings_for(tenant_id)
+    text = _render_welcome(tenant_settings, "max")
     message_id = dialogue.record_assistant_message(
         session_id,
         tenant_id=tenant_id,
@@ -277,7 +287,7 @@ def _send_welcome(
         channel="max",
         topic=profile.name or None,
     )
-    if care.settings_for(tenant_id).shadow_mode:
+    if tenant_settings.shadow_mode:
         send = SendResult(ok=True, status="shadow")
     else:
         send = _max_adapter().send_text(user_id, text)

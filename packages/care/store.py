@@ -15,6 +15,7 @@ from typing import Any
 
 from packages.care.models import (
     DEFAULT_INTRO,
+    DEFAULT_WELCOME,
     CareConsent,
     CareContact,
     CareDelivery,
@@ -77,6 +78,7 @@ class CareStore:
             "contact_ask_cooldown_days",
             "max_outreach_per_week",
             "intro_text",
+            "welcome_text",
             "sms_enabled",
             "sms_sender",
             "sms_max_chars",
@@ -100,6 +102,7 @@ class CareStore:
             "contact_ask_cooldown_days": current.contact_ask_cooldown_days,
             "max_outreach_per_week": current.max_outreach_per_week,
             "intro_text": current.intro_text or DEFAULT_INTRO,
+            "welcome_text": current.welcome_text or DEFAULT_WELCOME,
             "sms_enabled": int(current.sms_enabled),
             "sms_sender": current.sms_sender,
             "sms_max_chars": current.sms_max_chars,
@@ -120,9 +123,9 @@ class CareStore:
                     tenant_id, enabled, nudge_enabled, contact_ask_enabled, outreach_enabled,
                     shadow_mode, timezone, quiet_start, quiet_end, nudge_delay_seconds,
                     contact_ask_delay_seconds, max_nudges_per_session, contact_ask_cooldown_days,
-                    max_outreach_per_week, intro_text, sms_enabled, sms_sender, sms_max_chars,
+                    max_outreach_per_week, intro_text, welcome_text, sms_enabled, sms_sender, sms_max_chars,
                     channel_priority_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tenant_id) DO UPDATE SET
                     enabled = excluded.enabled,
                     nudge_enabled = excluded.nudge_enabled,
@@ -138,6 +141,7 @@ class CareStore:
                     contact_ask_cooldown_days = excluded.contact_ask_cooldown_days,
                     max_outreach_per_week = excluded.max_outreach_per_week,
                     intro_text = excluded.intro_text,
+                    welcome_text = excluded.welcome_text,
                     sms_enabled = excluded.sms_enabled,
                     sms_sender = excluded.sms_sender,
                     sms_max_chars = excluded.sms_max_chars,
@@ -160,6 +164,7 @@ class CareStore:
                     values["contact_ask_cooldown_days"],
                     values["max_outreach_per_week"],
                     values["intro_text"],
+                    values["welcome_text"],
                     values["sms_enabled"],
                     values["sms_sender"],
                     values["sms_max_chars"],
@@ -1332,6 +1337,7 @@ class CareStore:
                     contact_ask_cooldown_days INTEGER NOT NULL DEFAULT 7,
                     max_outreach_per_week INTEGER NOT NULL DEFAULT 2,
                     intro_text TEXT NOT NULL DEFAULT '',
+                    welcome_text TEXT NOT NULL DEFAULT '',
                     sms_enabled INTEGER NOT NULL DEFAULT 0,
                     sms_sender TEXT NOT NULL DEFAULT '',
                     sms_max_chars INTEGER NOT NULL DEFAULT 160,
@@ -1340,6 +1346,9 @@ class CareStore:
                 );
                 """
             )
+            settings_columns = {row[1] for row in conn.execute("PRAGMA table_info(care_settings)")}
+            if "welcome_text" not in settings_columns:
+                conn.execute("ALTER TABLE care_settings ADD COLUMN welcome_text TEXT NOT NULL DEFAULT ''")
             profile_columns = {row[1] for row in conn.execute("PRAGMA table_info(care_profiles)")}
             if "card_source_message_id" not in profile_columns:
                 conn.execute(
@@ -1368,6 +1377,7 @@ def _settings(row: sqlite3.Row) -> CareSettings:
         contact_ask_cooldown_days=int(row["contact_ask_cooldown_days"]),
         max_outreach_per_week=int(row["max_outreach_per_week"]),
         intro_text=row["intro_text"] or DEFAULT_INTRO,
+        welcome_text=row["welcome_text"] or DEFAULT_WELCOME,
         sms_enabled=bool(row["sms_enabled"]),
         sms_sender=row["sms_sender"] or "",
         sms_max_chars=int(row["sms_max_chars"]),

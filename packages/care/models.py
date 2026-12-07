@@ -9,6 +9,10 @@ from datetime import datetime
 DEFAULT_INTRO = (
     "ИИ-помощник «Спутник» Благотворительного Фонда «Движение — Жизнь»"
 )
+DEFAULT_WELCOME = (
+    "{intro}. Готово, теперь я на связи. Могу продолжить тему или ответить на вопрос. "
+    "Я не врач и не заменяю консультацию. Если не хотите получать сообщения — напишите «стоп»."
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,7 @@ class CareSettings:
     contact_ask_cooldown_days: int = 7
     max_outreach_per_week: int = 2
     intro_text: str = DEFAULT_INTRO
+    welcome_text: str = DEFAULT_WELCOME
     sms_enabled: bool = False
     sms_sender: str = ""
     sms_max_chars: int = 160

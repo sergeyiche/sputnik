@@ -948,6 +948,7 @@ class CareSettingsPatch(BaseModel):
     outreach_enabled: bool | None = None
     shadow_mode: bool | None = None
     intro_text: str | None = Field(default=None, max_length=300)
+    welcome_text: str | None = Field(default=None, max_length=2000)
     sms_enabled: bool | None = None
     sms_sender: str | None = Field(default=None, max_length=64)
     max_nudges_per_session: int | None = Field(default=None, ge=1, le=10)
@@ -963,7 +964,7 @@ def _care_tenant_id() -> int:
 
 def _care_settings_payload(tenant_id: int, care) -> dict:
     item = care.settings_for(tenant_id)
-    from packages.care.models import DEFAULT_INTRO
+    from packages.care.models import DEFAULT_INTRO, DEFAULT_WELCOME
 
     return {
         "enabled": item.enabled,
@@ -972,6 +973,7 @@ def _care_settings_payload(tenant_id: int, care) -> dict:
         "outreach_enabled": item.outreach_enabled,
         "shadow_mode": item.shadow_mode,
         "intro_text": item.intro_text or DEFAULT_INTRO,
+        "welcome_text": item.welcome_text or DEFAULT_WELCOME,
         "sms_enabled": item.sms_enabled,
         "sms_sender": item.sms_sender,
         "max_nudges_per_session": item.max_nudges_per_session,

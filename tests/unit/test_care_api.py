@@ -333,3 +333,29 @@ def test_vk_question_gets_rag_answer(care_client, monkeypatch) -> None:
     assert loaded is not None
     assert loaded.messages[-1].channel == "vk"
     assert "Ответ RAG для VK" in loaded.messages[-1].content
+
+
+def test_custom_welcome_text_is_used(care_client) -> None:
+    client, _, tenant, dialogue, care = care_client
+    sid = "sess-custom-welcome"
+    dialogue.record_user_message(sid, tenant_id=tenant.id, text="Привет", channel="widget")
+    profile = care.create_profile(tenant.id, name="Анна")
+    care.link_session(profile.id, sid, tenant_id=tenant.id)
+    care.update_settings(
+        tenant.id,
+        enabled=True,
+        shadow_mode=False,
+        intro_text="Спутник Фонда",
+        welcome_text="{intro}. Это наше приветствие из админки.",
+    )
+    token = care.create_link_token(tenant_id=tenant.id, profile_id=profile.id, channel="max", session_id=sid)
+    response = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={"token": token, "chat_id": "mock-chat-welcome", "user_id": "mock-user-welcome"},
+    )
+    assert response.status_code == 200, response.text
+    loaded = dialogue.get(sid, tenant_id=tenant.id)
+    assert loaded is not None
+    welcome = next(item for item in loaded.messages if item.channel == "max")
+    assert welcome.content == "Спутник Фонда. Это наше приветствие из админки."

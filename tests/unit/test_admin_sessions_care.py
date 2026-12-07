@@ -160,3 +160,20 @@ def test_care_profiles_list_and_detail(admin_care_client) -> None:
     body = detail.json()
     assert body["contacts"][0]["value"] == "+79991234567"
     assert len(body["consents"]) == 2
+
+
+def test_care_settings_welcome_text(admin_care_client) -> None:
+    client, _, _, _ = admin_care_client
+    headers = {"host": "acme.spootnik.ru"}
+    current = client.get("/v1/admin/care/settings", headers=headers)
+    assert current.status_code == 200, current.text
+    assert "{intro}" in current.json()["welcome_text"]
+
+    text = "{intro}. Добро пожаловать! Напишите вопрос — я рядом."
+    updated = client.patch(
+        "/v1/admin/care/settings",
+        headers=headers,
+        json={"welcome_text": text},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["welcome_text"] == text

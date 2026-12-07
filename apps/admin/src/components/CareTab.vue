@@ -4,9 +4,13 @@ import { api, type CareMockSession, type CareSettings } from '../api'
 
 const DEFAULT_INTRO =
   'ИИ-помощник «Спутник» Благотворительного Фонда «Движение — Жизнь»'
+const DEFAULT_WELCOME =
+  '{intro}. Готово, теперь я на связи. Могу продолжить тему или ответить на вопрос. ' +
+  'Я не врач и не заменяю консультацию. Если не хотите получать сообщения — напишите «стоп».'
 
 const settings = ref<CareSettings | null>(null)
 const introText = ref('')
+const welcomeText = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
@@ -29,6 +33,7 @@ async function load() {
     const result = await api.careSettings()
     settings.value = result
     introText.value = result.intro_text || DEFAULT_INTRO
+    welcomeText.value = result.welcome_text || DEFAULT_WELCOME
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : 'Не удалось загрузить настройки'
   } finally {
@@ -49,9 +54,11 @@ async function save() {
       outreach_enabled: settings.value.outreach_enabled,
       shadow_mode: settings.value.shadow_mode,
       intro_text: introText.value.trim() || DEFAULT_INTRO,
+      welcome_text: welcomeText.value.trim() || DEFAULT_WELCOME,
     })
     settings.value = result
     introText.value = result.intro_text
+    welcomeText.value = result.welcome_text
     notice.value = 'Настройки сохранены'
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : 'Не удалось сохранить'
@@ -60,8 +67,9 @@ async function save() {
   }
 }
 
-function resetIntro() {
+function resetTexts() {
   introText.value = DEFAULT_INTRO
+  welcomeText.value = DEFAULT_WELCOME
 }
 
 async function startMock() {
@@ -131,10 +139,18 @@ async function sendMock() {
       <label class="field">
         <span>Как бот представляется</span>
         <textarea v-model="introText" maxlength="300" rows="3" />
-        <small>{{ introText.length }} / 300. Используется в приветствии MAX, L2 и SMS.</small>
+        <small>{{ introText.length }} / 300. Используется в приветствии MAX/VK, L2 и SMS.</small>
+      </label>
+      <label class="field">
+        <span>Полное приветствие в MAX/VK</span>
+        <textarea v-model="welcomeText" maxlength="2000" rows="6" />
+        <small>
+          {{ welcomeText.length }} / 2000. <code>{intro}</code> подставит текст «Как бот представляется».
+          Если поле пустое — используется стандартное приветствие канала.
+        </small>
       </label>
       <div class="actions">
-        <button class="btn btn--small" type="button" @click="resetIntro">Сбросить текст</button>
+        <button class="btn btn--small" type="button" @click="resetTexts">Сбросить тексты</button>
         <button class="btn btn--primary btn--small" type="button" :disabled="saving" @click="save">
           {{ saving ? 'Сохраняем…' : 'Сохранить' }}
         </button>
