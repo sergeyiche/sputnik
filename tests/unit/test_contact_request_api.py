@@ -352,3 +352,16 @@ def test_contact_is_saved_even_if_email_fails(chat_client) -> None:
     assert profile is not None
     contacts = care.contact_for_profile(profile.id, tenant_id=tenant.id)
     assert [item.channel for item in contacts] == ["phone"]
+
+
+def test_answer_has_no_medical_disclaimer_but_widget_still_has_it(chat_client) -> None:
+    client, store, tenant, mailer, rag = chat_client
+    response = _chat(client, "Как с вами связаться?", "sess-api-no-disclaimer")
+    assert response.status_code == 200, response.text
+    answer = response.json()["answer"]
+    assert MEDICAL_DISCLAIMER not in answer
+    assert "не заменяет консультацию специалиста" not in answer
+
+    widget = client.get("/v1/widget/config", headers={"host": "acme.spootnik.ru"})
+    assert widget.status_code == 200, widget.text
+    assert widget.json()["disclaimer"]

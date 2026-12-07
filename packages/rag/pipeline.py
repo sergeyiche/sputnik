@@ -22,7 +22,6 @@ from packages.rag.prompts import (
 from packages.security.disclaimer import (
     CRISIS_ANSWER,
     MEDICAL_DISCLAIMER,
-    append_disclaimer,
     is_crisis_query,
     is_suspicious_query,
 )
@@ -316,14 +315,14 @@ class RAGPipeline:
     ) -> RAGResponse:
         if is_suspicious_query(question):
             return RAGResponse(
-                answer=append_disclaimer(SUSPICIOUS_ANSWER, self._disclaimer),
+                answer=SUSPICIOUS_ANSWER,
                 sources=[],
                 chunks_used=0,
                 skills=skills or [],
             )
         if is_crisis_query(question):
             return RAGResponse(
-                answer=append_disclaimer(CRISIS_ANSWER, self._disclaimer),
+                answer=CRISIS_ANSWER,
                 sources=[],
                 chunks_used=0,
                 skills=skills or [],
@@ -353,7 +352,7 @@ class RAGPipeline:
         tokens_in, tokens_out = _token_usage(response)
 
         return RAGResponse(
-            answer=append_disclaimer(answer_text, self._disclaimer),
+            answer=answer_text,
             sources=sources,
             chunks_used=len(chunks),
             tokens_in=tokens_in,
@@ -381,10 +380,10 @@ class RAGPipeline:
         Tokens are sent as generated, so citation markers are not normalized in the stream.
         """
         if is_suspicious_query(question):
-            yield append_disclaimer(SUSPICIOUS_ANSWER, self._disclaimer)
+            yield SUSPICIOUS_ANSWER
             return
         if is_crisis_query(question):
-            yield append_disclaimer(CRISIS_ANSWER, self._disclaimer)
+            yield CRISIS_ANSWER
             return
 
         chunks = self._retrieve(
@@ -417,6 +416,5 @@ class RAGPipeline:
             addition = f"\n\n{suffix}"
             full_text += addition
             yield addition
-        yield f"\n\n---\n{self._disclaimer}"
         _, sources = self._finalize_answer(full_text, chunks)
         yield {"sources": sources, "skills": skills or []}

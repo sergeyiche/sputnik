@@ -41,7 +41,6 @@ from packages.rag.pipeline import RAGPipeline, RAGResponse
 from packages.rag.prompts import strip_trailing_disclaimer
 from packages.security.disclaimer import (
     MEDICAL_DISCLAIMER,
-    append_disclaimer,
     is_crisis_query,
     is_suspicious_query,
 )
@@ -221,7 +220,7 @@ async def chat(
         )
 
     disclaimer = _disclaimer_for(tenant)
-    answer = _with_answer_suffix(result.answer, prepared.answer_suffix, disclaimer)
+    answer = _with_answer_suffix(result.answer, prepared.answer_suffix)
     sid = dialogue.record_exchange(
         prepared.session_id,
         tenant_id=tenant_id,
@@ -543,16 +542,12 @@ async def _resolve_suggestions(
         return []
 
 
-def _with_answer_suffix(answer: str, suffix: str, disclaimer: str) -> str:
-    """Append a workflow offer before the medical disclaimer when possible."""
+def _with_answer_suffix(answer: str, suffix: str) -> str:
+    """Append a workflow offer to an answer."""
     suffix = (suffix or "").strip()
     if not suffix:
         return answer
-    base = (answer or "").rstrip()
-    marker = (disclaimer or "").strip()
-    if marker and base.endswith(marker):
-        return f"{base[:-len(marker)].rstrip()}\n\n{suffix}\n\n{marker}"
-    return f"{base}\n\n{suffix}".strip()
+    return f"{(answer or '').rstrip()}\n\n{suffix}".strip()
 
 
 def _contact_failure_message(config: dict) -> str:
@@ -745,7 +740,7 @@ def _direct_response(
     text = prepared.direct_answer or prepared.clarification or ""
     if prepared.answer_suffix:
         text = f"{text.rstrip()}\n\n{prepared.answer_suffix.strip()}"
-    answer = append_disclaimer(text, disclaimer)
+    answer = text
     sources = _direct_sources(tenant, prepared) if prepared.direct_answer else []
     sid = dialogue.record_exchange(
         prepared.session_id,
@@ -810,7 +805,7 @@ def _llm_failure_response(
     only sees the apology and support can read the real reason in the logs.
     """
     disclaimer = _disclaimer_for(tenant)
-    answer = append_disclaimer(LLM_FALLBACK_ANSWER, disclaimer)
+    answer = LLM_FALLBACK_ANSWER
     sid = dialogue.record_exchange(
         session_id,
         tenant_id=tenant_id,
@@ -904,7 +899,7 @@ async def _stream_answer(
         text = prepared.direct_answer or prepared.clarification or ""
         if prepared.answer_suffix:
             text = f"{text.rstrip()}\n\n{prepared.answer_suffix.strip()}"
-        answer = append_disclaimer(text, disclaimer)
+        answer = text
         sources = _direct_sources(tenant, prepared) if prepared.direct_answer else []
         yield f"data: {json.dumps({'token': answer}, ensure_ascii=False)}\n\n"
         sid = dialogue.record_exchange(
@@ -982,7 +977,7 @@ async def _stream_answer(
         if full_answer:
             apology = f"\n\n{LLM_FALLBACK_ANSWER}"
         else:
-            apology = append_disclaimer(LLM_FALLBACK_ANSWER, _disclaimer_for(tenant))
+            apology = LLM_FALLBACK_ANSWER
         full_answer += apology
         yield f"data: {json.dumps({'token': apology}, ensure_ascii=False)}\n\n"
 
@@ -1052,7 +1047,7 @@ async def get_session(
             SessionMessageModel(
                 id=item.id,
                 role=item.role,
-                content=item.content,
+                content=strip_trailing_disclaimer(item.content) if item.role == "assistant" else item.content,
                 sources=item.sources,
                 channel=item.channel,
             )
