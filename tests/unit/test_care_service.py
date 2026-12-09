@@ -357,3 +357,16 @@ def test_vk_identity_fills_name_link_and_phone(care_env) -> None:
     contacts = care.contact_for_profile(profile.id, tenant_id=tenant.id)
     assert any(item.channel == "vk" and item.value == "@anna" for item in contacts)
     assert any(item.channel == "phone" and item.value == "+79991234567" for item in contacts)
+
+
+def test_contact_ask_text_contains_bot_links() -> None:
+    from packages.care.service import _contact_ask_text
+
+    text = _contact_ask_text(
+        "",
+        max_link="https://max.ru/se15283646_bot",
+        vk_link="https://vk.me/fondparkinson",
+    )
+    assert "Напишите, как вас зовут" in text
+    assert "https://max.ru/se15283646_bot" in text
+    assert "https://vk.me/fondparkinson" in text

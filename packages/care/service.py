@@ -29,6 +29,18 @@ CONSENT_ADDON = (
 NUDGE_FALLBACK = "Если хотите, можем продолжить — я рядом. Что вам сейчас важнее обсудить?"
 
 
+def _public_bot_links() -> tuple[str, str]:
+    """Public links to the shared MAX/VK bots for the contact-request message."""
+    import os
+
+    max_user = os.getenv("MAX_BOT_USERNAME", "").strip().lstrip("@")
+    vk_name = os.getenv("VK_COMMUNITY_NAME", "").strip().lstrip("@")
+    return (
+        f"https://max.ru/{max_user}" if max_user and max_user != "mock_bot" else "",
+        f"https://vk.me/{vk_name}" if vk_name else "",
+    )
+
+
 class CareService:
     def __init__(
         self,
@@ -395,7 +407,8 @@ class CareService:
         if not self.care.is_present(task.session_id, ttl_seconds=60):
             self.care.wait_for_presence(task.id)
             return
-        text = _contact_ask_text(profile.name)
+        max_link, vk_link = _public_bot_links()
+        text = _contact_ask_text(profile.name, max_link=max_link, vk_link=vk_link)
         if settings.shadow_mode:
             self.care.record_message(
                 tenant_id=task.tenant_id,
@@ -704,6 +717,16 @@ class CareService:
         )[:400]
 
 
-def _contact_ask_text(name: str) -> str:
+def _contact_ask_text(name: str, *, max_link: str = "", vk_link: str = "") -> str:
     base = CONTACT_ASK_WITH_NAME_TEXT if name.strip() else CONTACT_ASK_TEXT
+    links = []
+    if max_link:
+        links.append(f"MAX: {max_link}")
+    if vk_link:
+        links.append(f"VK: {vk_link}")
+    if links:
+        base = (
+            f"{base}\n\nВы также можете обратиться ко мне за помощью через "
+            f"{' или '.join(links)}."
+        )
     return f"{base}\n\n{CONSENT_ADDON}"
