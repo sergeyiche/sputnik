@@ -128,6 +128,7 @@ class MaxBotAdapter:
         received = datetime.now(UTC)
         user = payload.get("user") or {}
         chat_id = str(payload.get("chat_id") or "")
+        user_name = _display_name(user)
         user_id = str(
             user.get("user_id")
             or (payload.get("message") or {}).get("sender", {}).get("user_id")
@@ -144,6 +145,7 @@ class MaxBotAdapter:
                 payload=str(payload.get("payload") or ""),
                 received_at=received,
                 raw=payload,
+                user_name=user_name,
             )
         if update_type == "message_created":
             message = payload.get("message") or {}
@@ -159,6 +161,7 @@ class MaxBotAdapter:
                 payload="",
                 received_at=received,
                 raw=payload,
+                user_name=_display_name(sender),
             )
         if update_type in {"bot_stopped", "dialog_removed"}:
             return InboundUpdate(
@@ -185,6 +188,15 @@ class MaxBotAdapter:
                 raw=payload,
             )
         return None
+
+
+def _display_name(user: Mapping[str, Any]) -> str:
+    first = str(user.get("first_name") or "").strip()
+    last = str(user.get("last_name") or "").strip()
+    name = " ".join(part for part in (first, last) if part).strip()
+    if name:
+        return name[:200]
+    return str(user.get("name") or "").strip()[:200]
 
 
 class MockMaxAdapter(MaxBotAdapter):

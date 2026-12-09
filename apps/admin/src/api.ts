@@ -254,8 +254,15 @@ export interface CareConsentEvent {
   revoked_at: string
 }
 
+export interface CareProfileSession {
+  session_id: string
+  linked_at: string
+  linked_by: string
+}
+
 export interface CareProfileDetail extends CareProfileSummary {
   consents: CareConsentEvent[]
+  sessions: CareProfileSession[]
 }
 
 export interface CareProfileList {
@@ -321,6 +328,8 @@ export interface WidgetSettings {
   primary_color: string
   show_sources: boolean
   greeting: string
+  auto_open_enabled: boolean
+  auto_open_delay_seconds: number
   disclaimer: string
   legal_notes: string
   position: string

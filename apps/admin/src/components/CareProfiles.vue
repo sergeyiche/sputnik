@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { api, type CareProfileDetail, type CareProfileSummary } from '../api'
 import { formatDate } from '../format'
+import { adminRoute, navigate } from '../router'
 
 const items = ref<CareProfileSummary[]>([])
 const total = ref(0)
@@ -50,6 +51,13 @@ onMounted(() => {
   void load()
 })
 
+watch(
+  () => adminRoute.profileId,
+  (id) => {
+    if (id && id !== selectedId.value) void select(id, true)
+  },
+)
+
 async function load(offset = 0) {
   if (offset) loadingMore.value = true
   else loading.value = true
@@ -58,8 +66,11 @@ async function load(offset = 0) {
     const page = await api.careProfiles(50, offset)
     items.value = offset ? [...items.value, ...page.items] : page.items
     total.value = page.total
-    if (!selectedId.value && items.value.length) {
-      void select(items.value[0].id)
+    const target = adminRoute.profileId
+    if (target) {
+      if (selectedId.value !== target || !detail.value) void select(target, true)
+    } else if (!selectedId.value && items.value.length) {
+      void select(items.value[0].id, true)
     }
   } catch (exc) {
     error.value = exc instanceof Error ? exc.message : 'Не удалось загрузить профили'
@@ -69,9 +80,12 @@ async function load(offset = 0) {
   }
 }
 
-async function select(id: number) {
+async function select(id: number, replaceUrl = false) {
   if (selectedId.value === id && detail.value) return
   selectedId.value = id
+  if (adminRoute.profileId !== id) {
+    navigate({ tab: 'profiles', profileId: id }, { replace: replaceUrl })
+  }
   detailLoading.value = true
   error.value = ''
   try {
@@ -94,6 +108,14 @@ function consentOn(value: boolean | undefined): string {
 
 function consentClass(value: boolean | undefined): string {
   return value ? 'badge--ok' : 'badge--muted'
+}
+
+function sessionHref(sessionId: string): string {
+  return `/admin/sessions?session=${encodeURIComponent(sessionId)}`
+}
+
+function openSession(sessionId: string) {
+  navigate({ tab: 'sessions', sessionId })
 }
 </script>
 
@@ -215,6 +237,17 @@ function consentClass(value: boolean | undefined): string {
               </li>
             </ul>
           </details>
+
+          <h4>Сессии</h4>
+          <p v-if="!detail.sessions.length" class="hint">Сессий пока нет.</p>
+          <ul v-else class="session-links">
+            <li v-for="session in detail.sessions" :key="session.session_id">
+              <a :href="sessionHref(session.session_id)" @click.prevent="openSession(session.session_id)">
+                {{ session.session_id }}
+              </a>
+              <span class="hint">· {{ formatDate(session.linked_at) }}</span>
+            </li>
+          </ul>
 
           <h4>Резюме</h4>
           <p v-if="detail.summary" class="summary">{{ detail.summary }}</p>
@@ -357,6 +390,22 @@ h4 {
   padding-left: 18px;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+.session-links {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
+
+.session-links li {
+  margin: 4px 0;
+}
+
+.session-links a {
+  color: var(--brand-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .summary {

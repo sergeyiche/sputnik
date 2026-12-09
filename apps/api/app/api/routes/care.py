@@ -25,6 +25,7 @@ from packages.care.models import DEFAULT_INTRO
 from packages.messaging.base import SendResult
 from packages.messaging.max.adapter import MaxBotAdapter, MockMaxAdapter
 from packages.messaging.vk.adapter import MockVkAdapter, VkBotAdapter
+from packages.platform.phones import normalize_phone
 from packages.platform.context import scope_var, tenant_var
 from packages.platform.host import RequestScope
 from packages.dialogue.store import DialogueStore
@@ -106,6 +107,55 @@ def _vk_link(token: str) -> str:
     return f"https://vk.com/?ref={token}"
 
 
+def _vk_user_profile(adapter, user_id: str) -> dict[str, str]:
+    try:
+        return adapter.get_user_profile(user_id)
+    except Exception:  # noqa: BLE001 - profile enrichment must not block a reply
+        logger.warning("VK profile lookup failed for user %s", user_id)
+        return {}
+
+
+def _apply_vk_identity(
+    *,
+    care,
+    tenant_id: int,
+    profile_id: int,
+    user_id: str,
+    peer_id: str,
+    identity: dict[str, str],
+) -> None:
+    """Fill name / VK link / optional phone from the VK public profile."""
+    care.ensure_profile_name(profile_id, tenant_id=tenant_id, name=identity.get("name", ""))
+    screen = (identity.get("screen_name") or "").strip().lstrip("@")
+    link = f"@{screen}" if screen else f"vk.com/id{user_id}"
+    normalized = screen.lower() if screen else f"id{user_id}"
+    care.bind_contact(
+        profile_id,
+        tenant_id=tenant_id,
+        channel="vk",
+        external_id=user_id,
+        external_chat_id=peer_id,
+        value=link,
+        normalized=normalized,
+    )
+    raw_phone = (identity.get("phone") or "").strip()
+    if raw_phone:
+        try:
+            phone = normalize_phone(raw_phone)
+        except ValueError:
+            phone = ""
+        if phone:
+            care.upsert_contact(
+                profile_id,
+                tenant_id=tenant_id,
+                channel="phone",
+                value=phone,
+                normalized=phone,
+                source="vk_profile",
+                status="unverified",
+            )
+
+
 def _require_dev() -> None:
     if not settings.care_dev_mode:
         raise HTTPException(status_code=404, detail="Not found")
@@ -172,7 +222,14 @@ def _send_vk_welcome(
     return {"ok": send.ok, "session_id": session_id, "profile_id": profile.id, "thread_id": thread_id}
 
 
-def _start_vk_without_ref(*, user_id: str, peer_id: str, dialogue: DialogueStore, care) -> dict | None:
+def _start_vk_without_ref(
+    *,
+    user_id: str,
+    peer_id: str,
+    dialogue: DialogueStore,
+    care,
+    user_name: str = "",
+) -> dict | None:
     slug = settings.care_default_tenant_slug.strip()
     if not slug:
         logger.warning("VK message without ref and CARE_DEFAULT_TENANT_SLUG is empty")
@@ -186,6 +243,7 @@ def _start_vk_without_ref(*, user_id: str, peer_id: str, dialogue: DialogueStore
         return None
     existing = care.thread_by_external_any(channel="vk", external_id=user_id)
     if existing is not None:
+        care.ensure_profile_name(existing.profile_id, tenant_id=tenant.id, name=user_name)
         return _send_vk_welcome(
             tenant_id=tenant.id,
             profile_id=existing.profile_id,
@@ -196,7 +254,7 @@ def _start_vk_without_ref(*, user_id: str, peer_id: str, dialogue: DialogueStore
             dialogue=dialogue,
             care=care,
         )
-    profile = care.create_profile(tenant.id, name="")
+    profile = care.create_profile(tenant.id, name=user_name)
     session_id = f"vk-{tenant.id}-{user_id}"
     care.link_session(profile.id, session_id, tenant_id=tenant.id, linked_by="vk")
     thread = care.upsert_thread(
@@ -219,7 +277,15 @@ def _start_vk_without_ref(*, user_id: str, peer_id: str, dialogue: DialogueStore
     )
 
 
-def _bind_vk(*, token: str, user_id: str, peer_id: str, dialogue: DialogueStore, care) -> dict:
+def _bind_vk(
+    *,
+    token: str,
+    user_id: str,
+    peer_id: str,
+    dialogue: DialogueStore,
+    care,
+    user_name: str = "",
+) -> dict:
     if not token:
         raise HTTPException(status_code=400, detail="Нет токена привязки VK")
     row = care.consume_link_token(token, channel="vk")
@@ -229,6 +295,7 @@ def _bind_vk(*, token: str, user_id: str, peer_id: str, dialogue: DialogueStore,
     profile = care.get_profile(int(row["profile_id"]), tenant_id=tenant_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Профиль не найден")
+    care.ensure_profile_name(profile.id, tenant_id=tenant_id, name=user_name)
     if not care.settings_for(tenant_id).enabled:
         raise HTTPException(status_code=409, detail="Забота выключена для организации")
     session_id = row["session_id"] or f"vk-{tenant_id}-{user_id}"
@@ -315,7 +382,14 @@ def _send_welcome(
     return {"ok": send.ok, "session_id": session_id, "profile_id": profile.id, "thread_id": thread_id}
 
 
-def _start_without_token(*, user_id: str, chat_id: str, dialogue: DialogueStore, care) -> dict | None:
+def _start_without_token(
+    *,
+    user_id: str,
+    chat_id: str,
+    dialogue: DialogueStore,
+    care,
+    user_name: str = "",
+) -> dict | None:
     """A user opened the shared bot directly (no deep-link token)."""
     slug = settings.care_default_tenant_slug.strip()
     if not slug:
@@ -330,6 +404,7 @@ def _start_without_token(*, user_id: str, chat_id: str, dialogue: DialogueStore,
         return None
     existing = care.thread_by_external_any(channel="max", external_id=user_id or chat_id)
     if existing is not None:
+        care.ensure_profile_name(existing.profile_id, tenant_id=tenant.id, name=user_name)
         return _send_welcome(
             tenant_id=tenant.id,
             profile_id=existing.profile_id,
@@ -340,7 +415,7 @@ def _start_without_token(*, user_id: str, chat_id: str, dialogue: DialogueStore,
             dialogue=dialogue,
             care=care,
         )
-    profile = care.create_profile(tenant.id, name="")
+    profile = care.create_profile(tenant.id, name=user_name)
     session_id = f"max-{tenant.id}-{user_id or chat_id}"
     care.link_session(profile.id, session_id, tenant_id=tenant.id, linked_by="max")
     thread = care.upsert_thread(
@@ -363,7 +438,15 @@ def _start_without_token(*, user_id: str, chat_id: str, dialogue: DialogueStore,
     )
 
 
-def _bind_started(*, token: str, user_id: str, chat_id: str, dialogue: DialogueStore, care) -> dict:
+def _bind_started(
+    *,
+    token: str,
+    user_id: str,
+    chat_id: str,
+    dialogue: DialogueStore,
+    care,
+    user_name: str = "",
+) -> dict:
     if not token:
         raise HTTPException(status_code=400, detail="Нет токена привязки")
     row = care.consume_link_token(token, channel="max")
@@ -375,6 +458,7 @@ def _bind_started(*, token: str, user_id: str, chat_id: str, dialogue: DialogueS
     profile = care.get_profile(profile_id, tenant_id=tenant_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Профиль не найден")
+    care.ensure_profile_name(profile.id, tenant_id=tenant_id, name=user_name)
     if not care.settings_for(tenant_id).enabled:
         raise HTTPException(status_code=409, detail="Забота выключена для организации")
     thread = care.upsert_thread(
@@ -707,6 +791,12 @@ async def vk_webhook(
 
     if update.kind == "message":
         thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        existing_profile = care.get_profile(thread.profile_id, tenant_id=thread.tenant_id) if thread else None
+        identity = (
+            _vk_user_profile(adapter, update.external_id)
+            if thread is None or not (existing_profile and existing_profile.name)
+            else {}
+        )
         if update.ref:
             try:
                 _bind_vk(
@@ -715,6 +805,7 @@ async def vk_webhook(
                     peer_id=update.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    user_name=identity.get("name", ""),
                 )
                 thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
             except HTTPException as exc:
@@ -725,8 +816,18 @@ async def vk_webhook(
                 peer_id=update.external_chat_id,
                 dialogue=dialogue,
                 care=care,
+                user_name=identity.get("name", ""),
             )
             thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None and identity:
+            _apply_vk_identity(
+                care=care,
+                tenant_id=thread.tenant_id,
+                profile_id=thread.profile_id,
+                user_id=update.external_id,
+                peer_id=update.external_chat_id,
+                identity=identity,
+            )
         if thread is not None:
             user_message_id = dialogue.record_user_message(
                 thread.dialogue_session_id,
@@ -756,14 +857,30 @@ async def vk_webhook(
 
     if update.kind == "allow":
         thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        existing_profile = care.get_profile(thread.profile_id, tenant_id=thread.tenant_id) if thread else None
+        identity = (
+            _vk_user_profile(adapter, update.external_id)
+            if thread is None or not (existing_profile and existing_profile.name)
+            else {}
+        )
         if thread is None:
             _start_vk_without_ref(
                 user_id=update.external_id,
                 peer_id=update.external_chat_id or update.external_id,
                 dialogue=dialogue,
                 care=care,
+                user_name=identity.get("name", ""),
             )
             thread = care.thread_by_external_any(channel="vk", external_id=update.external_id)
+        if thread is not None and identity:
+            _apply_vk_identity(
+                care=care,
+                tenant_id=thread.tenant_id,
+                profile_id=thread.profile_id,
+                user_id=update.external_id,
+                peer_id=update.external_chat_id or update.external_id,
+                identity=identity,
+            )
         if thread is not None:
             care.add_consent(
                 thread.profile_id,
@@ -831,6 +948,7 @@ async def max_webhook(
                     chat_id=update.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    user_name=update.user_name,
                 )
             else:
                 _start_without_token(
@@ -838,6 +956,7 @@ async def max_webhook(
                     chat_id=update.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    user_name=update.user_name,
                 )
         except HTTPException as exc:
             logger.warning("MAX binding failed: %s", exc.detail)
@@ -846,6 +965,7 @@ async def max_webhook(
         thread = care.thread_by_external_any(channel="max", external_id=update.external_id)
         if thread is None:
             return {"ok": True}
+        care.ensure_profile_name(thread.profile_id, tenant_id=thread.tenant_id, name=update.user_name)
         message_id = dialogue.record_user_message(
             thread.dialogue_session_id,
             tenant_id=thread.tenant_id,

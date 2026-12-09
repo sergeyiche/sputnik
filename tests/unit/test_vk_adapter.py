@@ -53,3 +53,25 @@ def test_secret_and_mock() -> None:
     result = mock.send_text("42", "Привет")
     assert result.ok and result.status == "mock_sent"
     assert result.external_message_id.startswith("vk-mock-")
+
+
+def test_vk_profile_fields(monkeypatch) -> None:
+    adapter = VkBotAdapter(token="token", group_id="123")
+    monkeypatch.setattr(
+        adapter,
+        "call",
+        lambda method, **params: [
+            {
+                "first_name": "Анна",
+                "last_name": "Иванова",
+                "screen_name": "anna",
+                "mobile_phone": "+7 999 123-45-67",
+                "city": {"title": "Москва"},
+            }
+        ],
+    )
+    profile = adapter.get_user_profile("42")
+    assert profile["name"] == "Анна Иванова"
+    assert profile["screen_name"] == "anna"
+    assert profile["phone"] == "+7 999 123-45-67"
+    assert profile["city"] == "Москва"

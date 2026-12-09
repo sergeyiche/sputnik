@@ -31,6 +31,7 @@ function generateId(): string {
 }
 
 const SESSION_KEY = 'sputnik_session'
+const MIN_TYPING_MS = 3000
 
 function newSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -79,6 +80,7 @@ export function useChat(options: UseChatOptions) {
   let historyToken = 0
   let suggestionToken = 0
   let afterId = 0
+  let greetingShown = false
   let careTimer: ReturnType<typeof setInterval> | undefined
   let carePolling = false
 
@@ -308,6 +310,20 @@ export function useChat(options: UseChatOptions) {
 
   const historyReady = loadHistory()
 
+  async function showGreeting(text: string) {
+    const content = (text || '').trim()
+    if (!content || greetingShown) return
+    await historyReady
+    if (greetingShown || messages.value.length) return
+    greetingShown = true
+    messages.value.push({
+      id: generateId(),
+      role: 'assistant',
+      content,
+      channel: 'widget',
+    })
+  }
+
   async function sendMessage(text: string) {
     const trimmed = text.trim()
     if (!trimmed || isLoading.value) return
@@ -335,6 +351,7 @@ export function useChat(options: UseChatOptions) {
     }
     messages.value.push(assistantMsg)
 
+    const startedAt = Date.now()
     try {
       // stream:false — надёжнее для встраивания; ответ целиком как JSON
       const response = await fetch(`${apiBase()}/v1/chat`, {
@@ -357,6 +374,10 @@ export function useChat(options: UseChatOptions) {
 
       const data = await response.json()
       rememberSession(data?.session_id)
+      const elapsed = Date.now() - startedAt
+      if (elapsed < MIN_TYPING_MS) {
+        await new Promise((resolve) => setTimeout(resolve, MIN_TYPING_MS - elapsed))
+      }
       assistantMsg.content = data.answer || 'Пустой ответ от сервера.'
       assistantMsg.sources = Array.isArray(data.sources) ? data.sources : []
       assistantMsg.streaming = false
@@ -388,5 +409,6 @@ export function useChat(options: UseChatOptions) {
     close,
     clearChat,
     sendMessage,
+    showGreeting,
   }
 }

@@ -38,6 +38,8 @@ MAX_DISCLAIMER = 250
 MAX_LEGAL_NOTES = 3000
 MAX_STARTER_QUESTION = 240
 MAX_GREETING = 500
+DEFAULT_AUTO_OPEN_DELAY_SECONDS = 10
+MAX_AUTO_OPEN_DELAY_SECONDS = 300
 PARKINSON_GREETING = (
     "Здравствуйте! Я помогу найти информацию о болезни Паркинсона на основе проверенных материалов."
 )
@@ -126,6 +128,8 @@ class WidgetSettings:
     logo_name: str
     position: str
     variant: str = DEFAULT_WIDGET_VARIANT
+    auto_open_enabled: bool = False
+    auto_open_delay_seconds: int = DEFAULT_AUTO_OPEN_DELAY_SECONDS
 
 
 @dataclass(frozen=True)
@@ -1456,6 +1460,8 @@ class PlatformStore:
             disclaimer=row["disclaimer"],
             legal_notes=row["legal_notes"],
             logo_name=row["logo_name"],
+            auto_open_enabled=bool(row["auto_open_enabled"]),
+            auto_open_delay_seconds=int(row["auto_open_delay_seconds"] or DEFAULT_AUTO_OPEN_DELAY_SECONDS),
             position=row["position"] or DEFAULT_WIDGET_POSITION,
             variant=row["variant"] if row["variant"] in WIDGET_VARIANTS else DEFAULT_WIDGET_VARIANT,
         )
@@ -1471,6 +1477,8 @@ class PlatformStore:
         greeting: str,
         disclaimer: str,
         legal_notes: str,
+        auto_open_enabled: bool = False,
+        auto_open_delay_seconds: int = DEFAULT_AUTO_OPEN_DELAY_SECONDS,
         position: str = DEFAULT_WIDGET_POSITION,
         logo_name: str | None = None,
         variant: str = DEFAULT_WIDGET_VARIANT,
@@ -1494,6 +1502,14 @@ class PlatformStore:
             raise PlatformError("Юридическая информация длиннее 250 символов")
         if len(legal_notes) > MAX_LEGAL_NOTES:
             raise PlatformError("Подробная юридическая информация длиннее 3000 символов")
+        try:
+            auto_open_delay_seconds = int(auto_open_delay_seconds)
+        except (TypeError, ValueError):
+            raise PlatformError("Интервал приветствия должен быть числом") from None
+        if not 1 <= auto_open_delay_seconds <= MAX_AUTO_OPEN_DELAY_SECONDS:
+            raise PlatformError(
+                f"Интервал приветствия: от 1 до {MAX_AUTO_OPEN_DELAY_SECONDS} секунд"
+            )
         if position not in WIDGET_POSITIONS:
             raise PlatformError("Положение виджета: bottom-right, bottom-left, top-right или top-left")
         if variant not in WIDGET_VARIANTS:
@@ -1508,13 +1524,16 @@ class PlatformStore:
                 greeting,
                 disclaimer,
                 legal_notes,
+                int(bool(auto_open_enabled)),
+                auto_open_delay_seconds,
                 position,
                 variant,
             ]
             sql = """
                 UPDATE widget_settings
                 SET title = ?, description = ?, primary_color = ?, show_sources = ?,
-                    greeting = ?, disclaimer = ?, legal_notes = ?, position = ?, variant = ?
+                    greeting = ?, disclaimer = ?, legal_notes = ?, auto_open_enabled = ?,
+                    auto_open_delay_seconds = ?, position = ?, variant = ?
             """
             if logo_name is not None:
                 sql += ", logo_name = ?"
@@ -1711,6 +1730,8 @@ class PlatformStore:
                     disclaimer TEXT NOT NULL,
                     legal_notes TEXT NOT NULL,
                     logo_name TEXT NOT NULL DEFAULT '',
+                    auto_open_enabled INTEGER NOT NULL DEFAULT 0,
+                    auto_open_delay_seconds INTEGER NOT NULL DEFAULT 10,
                     position TEXT NOT NULL DEFAULT 'bottom-right',
                     variant TEXT NOT NULL DEFAULT 'filled'
                 );
@@ -1839,6 +1860,14 @@ class PlatformStore:
             widget_columns = {row[1] for row in conn.execute("PRAGMA table_info(widget_settings)")}
             if "greeting" not in widget_columns:
                 conn.execute("ALTER TABLE widget_settings ADD COLUMN greeting TEXT NOT NULL DEFAULT ''")
+            if "auto_open_enabled" not in widget_columns:
+                conn.execute(
+                    "ALTER TABLE widget_settings ADD COLUMN auto_open_enabled INTEGER NOT NULL DEFAULT 0"
+                )
+            if "auto_open_delay_seconds" not in widget_columns:
+                conn.execute(
+                    "ALTER TABLE widget_settings ADD COLUMN auto_open_delay_seconds INTEGER NOT NULL DEFAULT 10"
+                )
             if "position" not in widget_columns:
                 conn.execute(
                     "ALTER TABLE widget_settings ADD COLUMN position TEXT NOT NULL DEFAULT 'bottom-right'"

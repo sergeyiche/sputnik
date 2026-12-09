@@ -18,6 +18,8 @@ from packages.platform.store import (
     DEFAULT_WIDGET_POSITION,
     DEFAULT_WIDGET_VARIANT,
     MAX_GREETING,
+    DEFAULT_AUTO_OPEN_DELAY_SECONDS,
+    MAX_AUTO_OPEN_DELAY_SECONDS,
     WIDGET_POSITIONS,
     WIDGET_VARIANTS,
     PlatformError,
@@ -33,6 +35,12 @@ class WidgetSettingsBody(BaseModel):
     primary_color: str = Field(default="#fc7f03", max_length=16)
     show_sources: bool = True
     greeting: str = Field(default="", max_length=MAX_GREETING)
+    auto_open_enabled: bool = False
+    auto_open_delay_seconds: int = Field(
+        default=DEFAULT_AUTO_OPEN_DELAY_SECONDS,
+        ge=1,
+        le=MAX_AUTO_OPEN_DELAY_SECONDS,
+    )
     disclaimer: str = Field(..., min_length=1, max_length=250)
     legal_notes: str = Field(default="", max_length=3000)
     position: str = Field(default=DEFAULT_WIDGET_POSITION)
@@ -69,6 +77,8 @@ def _public(store: PlatformStore, tenant) -> dict:
         "primary_color": settings_row.primary_color,
         "show_sources": settings_row.show_sources,
         "greeting": settings_row.greeting,
+        "auto_open_enabled": settings_row.auto_open_enabled,
+        "auto_open_delay_seconds": settings_row.auto_open_delay_seconds,
         "disclaimer": settings_row.disclaimer,
         "legal_notes": settings_row.legal_notes,
         "position": position,
@@ -162,6 +172,8 @@ def put_widget(payload: WidgetSettingsBody, store: PlatformStore = Depends(get_p
             greeting=payload.greeting,
             disclaimer=payload.disclaimer,
             legal_notes=payload.legal_notes,
+            auto_open_enabled=payload.auto_open_enabled,
+            auto_open_delay_seconds=payload.auto_open_delay_seconds,
             position=payload.position,
             variant=payload.variant,
         )
@@ -195,6 +207,8 @@ async def upload_logo(
         greeting=current.greeting,
         disclaimer=current.disclaimer,
         legal_notes=current.legal_notes,
+        auto_open_enabled=current.auto_open_enabled,
+        auto_open_delay_seconds=current.auto_open_delay_seconds,
         position=current.position,
         variant=current.variant,
         logo_name=name,

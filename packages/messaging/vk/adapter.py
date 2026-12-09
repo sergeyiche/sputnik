@@ -196,18 +196,45 @@ class VkBotAdapter:
         body = response.json()
         return body if isinstance(body, dict) else {}
 
-    def get_user_name(self, user_id: str) -> str:
+    def get_user_profile(self, user_id: str) -> dict[str, str]:
+        """Public VK profile fields available to a community token.
+
+        VK only returns a phone for users who explicitly expose it in the
+        ``contacts`` field; for most community dialogs it is absent.
+        """
+        if not user_id:
+            return {}
         try:
-            response = self.call("users.get", user_ids=user_id, fields="screen_name")
+            response = self.call(
+                "users.get",
+                user_ids=user_id,
+                fields="screen_name,contacts,city",
+            )
         except VkApiError:
-            return ""
-        if isinstance(response, list) and response:
-            item = response[0]
-            if isinstance(item, dict):
-                return " ".join(
-                    part for part in (str(item.get("first_name") or ""), str(item.get("last_name") or "")) if part
-                ).strip()
-        return ""
+            return {}
+        if not isinstance(response, list) or not response:
+            return {}
+        item = response[0]
+        if not isinstance(item, dict):
+            return {}
+        first = str(item.get("first_name") or "").strip()
+        last = str(item.get("last_name") or "").strip()
+        name = " ".join(part for part in (first, last) if part).strip()
+        if not name:
+            name = str(item.get("name") or "").strip()
+        screen_name = str(item.get("screen_name") or "").strip().lstrip("@")
+        phone = str(item.get("mobile_phone") or item.get("home_phone") or "").strip()
+        city = item.get("city")
+        city_name = str(city.get("title") or "").strip() if isinstance(city, dict) else ""
+        return {
+            "name": name,
+            "screen_name": screen_name,
+            "phone": phone,
+            "city": city_name,
+        }
+
+    def get_user_name(self, user_id: str) -> str:
+        return self.get_user_profile(user_id).get("name", "")
 
 
 class MockVkAdapter(VkBotAdapter):
@@ -227,6 +254,9 @@ class MockVkAdapter(VkBotAdapter):
 
     def check_long_poll(self, *, server: str, key: str, ts: str, wait: int = 25) -> dict[str, Any]:
         return {"ts": ts, "updates": []}
+
+    def get_user_profile(self, user_id: str) -> dict[str, str]:
+        return {}
 
     def get_user_name(self, user_id: str) -> str:
         return ""

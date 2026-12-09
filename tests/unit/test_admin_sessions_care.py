@@ -142,6 +142,7 @@ def test_care_profiles_list_and_detail(admin_care_client) -> None:
         text_version="care-v1",
         source="widget_10m",
     )
+    care.link_session(profile.id, "sess-profile-1", tenant_id=tenant.id, linked_by="test")
     headers = {"host": "acme.spootnik.ru"}
     listing = client.get("/v1/admin/care/profiles", headers=headers)
     assert listing.status_code == 200, listing.text
@@ -160,6 +161,7 @@ def test_care_profiles_list_and_detail(admin_care_client) -> None:
     body = detail.json()
     assert body["contacts"][0]["value"] == "+79991234567"
     assert len(body["consents"]) == 2
+    assert body["sessions"][0]["session_id"] == "sess-profile-1"
 
 
 def test_care_settings_welcome_text(admin_care_client) -> None:

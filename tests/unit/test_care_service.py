@@ -311,3 +311,49 @@ def test_l2_outreach_uses_bound_vk_thread(care_env) -> None:
     delivery = care.delivery_for_session(sid, tenant_id=tenant.id)
     assert delivery[messages[-1].id].kind == "outreach"
     assert delivery[messages[-1].id].status == "mock_sent"
+
+
+def test_profile_identity_fill_keeps_existing_name(care_env) -> None:
+    _, tenant, _, care, _ = care_env
+    profile = care.create_profile(tenant.id, name="")
+    filled = care.ensure_profile_name(profile.id, tenant_id=tenant.id, name="Анна Иванова")
+    assert filled is not None and filled.name == "Анна Иванова"
+    kept = care.ensure_profile_name(profile.id, tenant_id=tenant.id, name="Другое имя")
+    assert kept is not None and kept.name == "Анна Иванова"
+
+    contact = care.bind_contact(
+        profile.id,
+        tenant_id=tenant.id,
+        channel="vk",
+        external_id="42",
+        external_chat_id="42",
+        value="@anna",
+        normalized="anna",
+    )
+    assert contact.value == "@anna"
+    assert contact.normalized == "anna"
+    assert contact.status == "bound"
+
+
+def test_vk_identity_fills_name_link_and_phone(care_env) -> None:
+    from apps.api.app.api.routes.care import _apply_vk_identity
+
+    _, tenant, _, care, _ = care_env
+    profile = care.create_profile(tenant.id, name="")
+    _apply_vk_identity(
+        care=care,
+        tenant_id=tenant.id,
+        profile_id=profile.id,
+        user_id="42",
+        peer_id="42",
+        identity={
+            "name": "Анна Иванова",
+            "screen_name": "anna",
+            "phone": "+7 999 123-45-67",
+        },
+    )
+    filled = care.get_profile(profile.id, tenant_id=tenant.id)
+    assert filled is not None and filled.name == "Анна Иванова"
+    contacts = care.contact_for_profile(profile.id, tenant_id=tenant.id)
+    assert any(item.channel == "vk" and item.value == "@anna" for item in contacts)
+    assert any(item.channel == "phone" and item.value == "+79991234567" for item in contacts)

@@ -1133,6 +1133,10 @@ def _care_profile_payload(profile, care, *, reveal: bool) -> dict:
         "consent_state": consent_state,
     }
     if reveal:
+        payload["sessions"] = care.sessions_for_profile(
+            profile.id,
+            tenant_id=profile.tenant_id,
+        )
         payload["consents"] = [
             {
                 "scope": item.scope,

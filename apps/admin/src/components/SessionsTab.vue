@@ -120,6 +120,10 @@ function sourceTitle(source: { title?: string; index?: number }): string {
   return source.title || (source.index ? `Документ ${source.index}` : 'Документ')
 }
 
+function openProfile(profileId: number) {
+  navigate({ tab: 'profiles', profileId })
+}
+
 function channelLabel(channel: string): string {
   return CHANNEL_LABELS[channel] || channel
 }
@@ -219,9 +223,14 @@ function channelsOf(item: SessionSummary): string[] {
               >
                 {{ channelLabel(channel) }}
               </span>
-              <span v-if="transcript.profile_id" class="thread__profile">
+              <a
+                v-if="transcript.profile_id"
+                class="thread__profile"
+                :href="`/admin/profiles/${transcript.profile_id}`"
+                @click.prevent="openProfile(transcript.profile_id)"
+              >
                 Профиль #{{ transcript.profile_id }}
-              </span>
+              </a>
             </div>
           </div>
           <article
@@ -354,6 +363,16 @@ function channelsOf(item: SessionSummary): string[] {
 .turn time {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+a.thread__profile {
+  color: var(--brand-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a.thread__profile:hover {
+  color: var(--brand);
 }
 
 .list__more {

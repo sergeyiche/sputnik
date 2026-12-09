@@ -246,6 +246,8 @@ def test_widget_position_flows_to_theme_css(client: TestClient, mailer: Recordin
             "primary_color": "#fc7f03",
             "show_sources": True,
             "greeting": "",
+            "auto_open_enabled": True,
+            "auto_open_delay_seconds": 25,
             "disclaimer": "Консультация специалиста не заменяется.",
             "legal_notes": "",
             "position": "top-left",
@@ -253,6 +255,13 @@ def test_widget_position_flows_to_theme_css(client: TestClient, mailer: Recordin
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["position"] == "top-left"
+    assert saved.json()["auto_open_enabled"] is True
+    assert saved.json()["auto_open_delay_seconds"] == 25
+
+    public = client.get("/v1/widget/config", headers=host)
+    assert public.status_code == 200, public.text
+    assert public.json()["auto_open_enabled"] is True
+    assert public.json()["auto_open_delay_seconds"] == 25
 
     theme = client.get("/v1/widget/theme.css", headers=host)
     assert "top: 24px" in theme.text and "left: 24px" in theme.text

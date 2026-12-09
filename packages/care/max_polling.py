@@ -65,6 +65,7 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
                     chat_id=parsed.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    user_name=parsed.user_name,
                 )
             else:
                 _start_without_token(
@@ -72,6 +73,7 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
                     chat_id=parsed.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    user_name=parsed.user_name,
                 )
         except Exception as exc:  # noqa: BLE001
             logger.warning("MAX polling binding failed: %s", exc)
@@ -80,6 +82,7 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
         thread = care.thread_by_external_any(channel="max", external_id=parsed.external_id)
         if thread is None:
             return
+        care.ensure_profile_name(thread.profile_id, tenant_id=thread.tenant_id, name=parsed.user_name)
         message_id = dialogue.record_user_message(
             thread.dialogue_session_id,
             tenant_id=thread.tenant_id,

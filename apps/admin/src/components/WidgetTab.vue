@@ -68,6 +68,25 @@ async function copyButtonSnippet() {
         цветные акценты. Применяется после нажатия «Сохранить».
       </small>
     </label>
+    <label class="check">
+      <input v-model="form.auto_open_enabled" type="checkbox" />
+      Приветствие при неактивности
+    </label>
+    <label v-if="form.auto_open_enabled">
+      Открыть виджет через, секунд
+      <input
+        v-model.number="form.auto_open_delay_seconds"
+        type="number"
+        min="1"
+        max="300"
+        step="1"
+        required
+      />
+      <small class="hint">
+        Если посетитель не открыл виджет за это время, он откроется сам, и ассистент
+        отправит приветствие из поля ниже.
+      </small>
+    </label>
     <label>Приветствие в чате, до 500 символов
       <textarea v-model="form.greeting" maxlength="500" rows="3" />
     </label>

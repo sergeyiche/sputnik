@@ -299,3 +299,35 @@ def test_usage_and_anomaly(tmp_path: Path) -> None:
     assert "Больше половины ответов без базы знаний" in reasons
     assert "Есть ошибки модели" in reasons
     assert anomaly_reasons(UsageDay("2026-10-09", 3, 10, 10, 0, 0, 0, 0), [], 10) == []
+
+
+def test_widget_auto_open_settings(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    tenant = store.register(slug="acme", name="Фонд А", email="owner@acme.org", password="secret123")
+    defaults = store.settings_for(tenant.id)
+    assert defaults.auto_open_enabled is False
+    assert defaults.auto_open_delay_seconds == 10
+
+    def save(delay: int) -> None:
+        store.update_settings(
+            tenant.id,
+            title="Спутник",
+            description="",
+            primary_color="#fc7f03",
+            show_sources=True,
+            greeting="Здравствуйте!",
+            auto_open_enabled=True,
+            auto_open_delay_seconds=delay,
+            disclaimer="Консультация специалиста не заменяется.",
+            legal_notes="",
+        )
+
+    with pytest.raises(PlatformError):
+        save(0)
+    with pytest.raises(PlatformError):
+        save(301)
+
+    save(25)
+    saved = store.settings_for(tenant.id)
+    assert saved.auto_open_enabled is True
+    assert saved.auto_open_delay_seconds == 25

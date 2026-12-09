@@ -67,6 +67,42 @@ const subtitle = ref('')
 const legalNotes = ref('')
 const greeting = ref('')
 const legalOpen = ref(false)
+const autoOpenEnabled = ref(false)
+const autoOpenDelaySeconds = ref(10)
+let autoOpenTimer: ReturnType<typeof setTimeout> | undefined
+let autoOpenDone = false
+
+function clearAutoOpenTimer() {
+  if (autoOpenTimer) {
+    clearTimeout(autoOpenTimer)
+    autoOpenTimer = undefined
+  }
+}
+
+function scheduleAutoOpen() {
+  if (!autoOpenEnabled.value || autoOpenDone || isOpen.value) return
+  clearAutoOpenTimer()
+  const delay = Math.min(300, Math.max(1, Math.round(autoOpenDelaySeconds.value || 10)))
+  autoOpenTimer = setTimeout(() => {
+    autoOpenTimer = undefined
+    if (autoOpenDone || isOpen.value) return
+    autoOpenDone = true
+    open()
+    if (greeting.value.trim()) void showGreeting(greeting.value)
+  }, delay * 1000)
+}
+
+function onLauncherClick() {
+  autoOpenDone = true
+  clearAutoOpenTimer()
+  toggle()
+}
+
+function onExternalOpen() {
+  autoOpenDone = true
+  clearAutoOpenTimer()
+  open()
+}
 
 const resolvedApiUrl =
   props.apiUrl ||
@@ -85,12 +121,13 @@ const {
   close,
   clearChat,
   sendMessage,
+  showGreeting,
 } = useChat({
   apiUrl: resolvedApiUrl,
 })
 
 onMounted(async () => {
-  window.addEventListener('sputnik-open', () => open())
+  window.addEventListener('sputnik-open', onExternalOpen)
   if (!resolvedApiUrl) return
   try {
     const response = await fetch(`${resolvedApiUrl}/v1/widget/config`, { credentials: 'omit' })
@@ -101,12 +138,17 @@ onMounted(async () => {
     if (data.disclaimer) disclaimer.value = data.disclaimer
     if (typeof data.legal_notes === 'string') legalNotes.value = data.legal_notes
     if (typeof data.greeting === 'string') greeting.value = data.greeting
+    if (typeof data.auto_open_enabled === 'boolean') autoOpenEnabled.value = data.auto_open_enabled
+    if (Number.isFinite(Number(data.auto_open_delay_seconds))) {
+      autoOpenDelaySeconds.value = Math.min(300, Math.max(1, Number(data.auto_open_delay_seconds)))
+    }
     if (data.primary_color) brand.value = data.primary_color
     if (data.variant === 'outline') variant.value = 'outline'
     if (isWidgetPosition(data.position)) {
       position.value = data.position
       placeInitially()
     }
+    scheduleAutoOpen()
   } catch {
     /* the widget still opens with the built-in title */
   }
@@ -465,8 +507,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearAutoOpenTimer()
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('sputnik-open', onExternalOpen)
 })
 </script>
 
@@ -483,7 +527,7 @@ onUnmounted(() => {
       class="pcw-launcher"
       type="button"
       aria-label="Открыть чат ассистента"
-      @click="toggle"
+      @click="onLauncherClick"
     >
       <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
         <path
@@ -596,11 +640,14 @@ onUnmounted(() => {
             v-if="msg.role === 'assistant' && msg.streaming && !msg.content"
             class="pcw-bubble pcw-bubble--assistant pcw-typing"
             role="status"
-            aria-label="Спутник печатает ответ"
+            aria-label="Спутник печатает"
           >
-            <span class="pcw-typing__dot" />
-            <span class="pcw-typing__dot" />
-            <span class="pcw-typing__dot" />
+            <span class="pcw-typing__label">печатает</span>
+            <span class="pcw-typing__ellipsis" aria-hidden="true">
+              <span>.</span>
+              <span>.</span>
+              <span>.</span>
+            </span>
           </div>
           <div v-else-if="msg.role === 'assistant'" class="pcw-bubble pcw-bubble--assistant">
             <div
@@ -1452,37 +1499,45 @@ onUnmounted(() => {
 
 .pcw-typing {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 14px 16px;
+  align-items: baseline;
+  gap: 6px;
+  padding: 12px 14px;
 }
 
-.pcw-typing__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--pcw-brand);
-  opacity: 0.4;
-  animation: pcw-typing-bounce 1.2s infinite ease-in-out;
+.pcw-typing__label {
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.2;
 }
 
-.pcw-typing__dot:nth-child(2) {
+.pcw-typing__ellipsis {
+  display: inline-flex;
+  align-items: baseline;
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.pcw-typing__ellipsis span {
+  animation: pcw-typing-dot 1.2s infinite ease-in-out;
+  opacity: 0.25;
+}
+
+.pcw-typing__ellipsis span:nth-child(2) {
   animation-delay: 0.15s;
 }
 
-.pcw-typing__dot:nth-child(3) {
+.pcw-typing__ellipsis span:nth-child(3) {
   animation-delay: 0.3s;
 }
 
-@keyframes pcw-typing-bounce {
+@keyframes pcw-typing-dot {
   0%,
   60%,
   100% {
-    transform: translateY(0);
-    opacity: 0.4;
+    opacity: 0.25;
   }
   30% {
-    transform: translateY(-5px);
     opacity: 1;
   }
 }
@@ -1505,7 +1560,7 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pcw-typing__dot,
+  .pcw-typing__ellipsis span,
   .pcw-spinner {
     animation-duration: 2.4s;
   }

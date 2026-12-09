@@ -201,6 +201,25 @@ class CareStore:
             raise RuntimeError("care profile was not created")
         return profile
 
+    def ensure_profile_name(self, profile_id: int, *, tenant_id: int, name: str) -> CareProfile | None:
+        """Fill a name only when the card does not have one yet.
+
+        A name entered by an operator or extracted from a contact request must
+        win over the messenger display name.
+        """
+        clean = " ".join((name or "").split())[:200]
+        if clean:
+            with self._lock, self._session() as conn:
+                conn.execute(
+                    """
+                    UPDATE care_profiles
+                    SET name = ?, updated_at = ?
+                    WHERE id = ? AND tenant_id = ? AND TRIM(name) = ''
+                    """,
+                    (clean, now_iso(), profile_id, tenant_id),
+                )
+        return self.get_profile(profile_id, tenant_id=tenant_id)
+
     def get_profile(self, profile_id: int, *, tenant_id: int) -> CareProfile | None:
         with self._lock, self._session() as conn:
             row = conn.execute(
@@ -263,6 +282,34 @@ class CareStore:
                 (session_id, tenant_id),
             ).fetchone()
         return _profile(row) if row is not None else None
+
+    def sessions_for_profile(
+        self,
+        profile_id: int,
+        *,
+        tenant_id: int,
+        limit: int = 50,
+    ) -> list[dict[str, str]]:
+        limit = max(1, min(int(limit), 200))
+        with self._lock, self._session() as conn:
+            rows = conn.execute(
+                """
+                SELECT session_id, linked_at, linked_by
+                FROM care_profile_sessions
+                WHERE profile_id = ? AND tenant_id = ?
+                ORDER BY linked_at DESC, session_id DESC
+                LIMIT ?
+                """,
+                (profile_id, tenant_id, limit),
+            ).fetchall()
+        return [
+            {
+                "session_id": str(row["session_id"]),
+                "linked_at": str(row["linked_at"]),
+                "linked_by": str(row["linked_by"]),
+            }
+            for row in rows
+        ]
 
     def link_session(
         self,
@@ -475,9 +522,13 @@ class CareStore:
         channel: str,
         external_id: str,
         external_chat_id: str = "",
+        value: str = "",
+        normalized: str = "",
     ) -> CareContact:
         channel = _contact_channel(channel)
         now = now_iso()
+        display = (value or external_id).strip()[:300]
+        norm = (normalized or display).strip()[:300]
         with self._lock, self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM care_contacts WHERE profile_id = ? AND tenant_id = ? AND channel = ? ORDER BY id LIMIT 1",
@@ -495,8 +546,8 @@ class CareStore:
                         profile_id,
                         tenant_id,
                         channel,
-                        external_id,
-                        external_id.lower(),
+                        display,
+                        norm.lower(),
                         external_id,
                         external_chat_id,
                         now,
@@ -509,11 +560,11 @@ class CareStore:
                 conn.execute(
                     """
                     UPDATE care_contacts
-                    SET external_id = ?, external_chat_id = ?, status = 'bound',
-                        verified_at = ?, updated_at = ?
+                    SET value = ?, normalized = ?, external_id = ?, external_chat_id = ?,
+                        status = 'bound', verified_at = ?, updated_at = ?
                     WHERE id = ?
                     """,
-                    (external_id, external_chat_id, now, now, row["id"]),
+                    (display, norm.lower(), external_id, external_chat_id, now, now, row["id"]),
                 )
                 row = conn.execute("SELECT * FROM care_contacts WHERE id = ?", (row["id"],)).fetchone()
         return _contact(row)

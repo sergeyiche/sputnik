@@ -21,6 +21,7 @@ def test_parse_bot_started_with_deep_link_payload() -> None:
     assert update.external_id == "20"
     assert update.external_chat_id == "10"
     assert update.payload == "token-123"
+    assert update.user_name == "Анна"
 
 
 def test_parse_message_created() -> None:

@@ -18,12 +18,14 @@ export interface AdminRoute {
   tab: AdminTab
   sessionId: string | null
   skillName: string | null
+  profileId: number | null
 }
 
 export interface RouteTarget {
   tab: AdminTab
   sessionId?: string | null
   skillName?: string | null
+  profileId?: number | null
 }
 
 const TAB_IDS = new Set<string>(ADMIN_TABS.map((tab) => tab.id))
@@ -61,6 +63,7 @@ function readRoute(): AdminRoute {
   const params = new URLSearchParams(window.location.search)
   let sessionId: string | null = null
   let skillName: string | null = null
+  let profileId: number | null = null
 
   if (tab === 'sessions') {
     const value = params.get('session')
@@ -70,8 +73,12 @@ function readRoute(): AdminRoute {
     const value = params.get('skill')
     if (value) skillName = value
   }
+  if (tab === 'profiles' && segments[1]) {
+    const value = Number(segments[1])
+    if (Number.isInteger(value) && value > 0) profileId = value
+  }
 
-  return { tab, sessionId, skillName }
+  return { tab, sessionId, skillName, profileId }
 }
 
 function buildUrl(route: AdminRoute): string {
@@ -85,11 +92,20 @@ function buildUrl(route: AdminRoute): string {
     params.set('skill', route.skillName)
   }
   const search = params.toString()
-  return `${routeBase()}/${route.tab}${search ? `?${search}` : ''}`
+  const path =
+    route.tab === 'profiles' && route.profileId
+      ? `${route.tab}/${route.profileId}`
+      : route.tab
+  return `${routeBase()}/${path}${search ? `?${search}` : ''}`
 }
 
 function sameRoute(left: AdminRoute, right: AdminRoute): boolean {
-  return left.tab === right.tab && left.sessionId === right.sessionId && left.skillName === right.skillName
+  return (
+    left.tab === right.tab &&
+    left.sessionId === right.sessionId &&
+    left.skillName === right.skillName &&
+    left.profileId === right.profileId
+  )
 }
 
 const state = reactive<AdminRoute>(readRoute())
@@ -103,6 +119,7 @@ function syncFromLocation() {
   state.tab = next.tab
   state.sessionId = next.sessionId
   state.skillName = next.skillName
+  state.profileId = next.profileId
 }
 
 /** Call once, before mounting the app. */
@@ -117,6 +134,7 @@ export function navigate(next: RouteTarget, options: { replace?: boolean } = {})
     tab: next.tab,
     sessionId: next.tab === 'sessions' ? (next.sessionId ?? null) : null,
     skillName: next.tab === 'skills' ? (next.skillName ?? null) : null,
+    profileId: next.tab === 'profiles' ? (next.profileId ?? null) : null,
   }
   if (sameRoute(state, target)) return
 
@@ -130,4 +148,5 @@ export function navigate(next: RouteTarget, options: { replace?: boolean } = {})
   state.tab = target.tab
   state.sessionId = target.sessionId
   state.skillName = target.skillName
+  state.profileId = target.profileId
 }
