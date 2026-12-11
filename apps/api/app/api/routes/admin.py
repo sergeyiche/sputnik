@@ -53,6 +53,13 @@ from packages.admin.prompt_store import (
     SystemPromptStore,
 )
 from packages.rag.prompts import reload_system_prompt
+from packages.rag.trace_cache import (
+    TraceCacheError,
+    available_ids as trace_available_ids,
+    enabled as trace_cache_enabled,
+    get as get_cached_trace,
+    info as trace_file_info,
+)
 from packages.etl.convert import ConvertResult
 from packages.etl.converters import SUPPORTED_EXTENSIONS
 from packages.knowledge.base import VectorStore
@@ -903,6 +910,14 @@ def read_session(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Диалог не найден")
     delivery = care.delivery_for_session(session_id, tenant_id=tenant_id) if tenant_id else {}
     profile = care.profile_for_session(session_id, tenant_id=tenant_id) if tenant_id else None
+    tenant = tenant_var.get()
+    tenant_slug = (getattr(tenant, "slug", None) or "legacy") if tenant else "legacy"
+    trace_ids: set[int] = set()
+    if trace_cache_enabled():
+        try:
+            trace_ids = trace_available_ids(tenant_slug, session_id)
+        except TraceCacheError as exc:
+            logger.warning("Cannot list trace files for %s: %s", session_id, exc)
     messages = []
     for item in found.messages:
         info = delivery.get(item.id)
@@ -914,6 +929,7 @@ def read_session(
                 "sources": item.sources,
                 "created_at": item.created_at,
                 "channel": item.channel,
+                "trace_available": bool(item.role == "assistant" and item.id in trace_ids),
                 "delivery": {
                     "status": info.status if info else ("delivered" if item.role == "assistant" else "received"),
                     "kind": info.kind if info else "dialog",
@@ -935,6 +951,50 @@ def read_session(
         ],
         "profile_id": profile.id if profile else None,
         "messages": messages,
+    }
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/trace", dependencies=[Depends(require_admin)])
+def read_message_trace(
+    session_id: str,
+    message_id: int,
+    response: Response,
+    store: DialogueStore = Depends(get_dialogue_store),
+) -> dict:
+    if not _valid_session_id(session_id) or message_id <= 0:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Трейс не найден")
+    tenant_id = _dialogue_tenant_id()
+    found = store.get(session_id, tenant_id=tenant_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Диалог не найден")
+    message = next((item for item in found.messages if item.id == message_id), None)
+    if message is None or message.role != "assistant":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Трейс не найден")
+    tenant = tenant_var.get()
+    tenant_slug = (getattr(tenant, "slug", None) or "legacy") if tenant else "legacy"
+    try:
+        trace = get_cached_trace(tenant_slug, session_id, message_id)
+        file_info = trace_file_info(message_id)
+    except TraceCacheError as exc:
+        logger.warning("Cannot read trace %s/%s: %s", session_id, message_id, exc)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Трейс не найден") from exc
+    if trace is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Трейс не найден")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "message": {
+            "id": message.id,
+            "session_id": session_id,
+            "role": message.role,
+            "created_at": message.created_at,
+            "channel": message.channel,
+        },
+        "trace": trace,
+        "cache": {
+            "path": file_info.relative_path if file_info else "",
+            "sha256": file_info.sha256 if file_info else "",
+            "bytes": file_info.bytes if file_info else 0,
+        },
     }
 
 

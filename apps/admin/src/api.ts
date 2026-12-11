@@ -4,6 +4,7 @@ import type {
   DocumentsResponse,
   IngestState,
   PromptState,
+  AnswerTraceResponse,
   SourceItem,
   SourcesResponse,
 } from './types'
@@ -139,6 +140,10 @@ export const api = {
     return request<SessionList>(`/sessions${query ? `?${query}` : ''}`)
   },
   session: (id: string) => request<SessionTranscript>(`/sessions/${encodeURIComponent(id)}`),
+  trace: (sessionId: string, messageId: number) =>
+    request<AnswerTraceResponse>(
+      `/sessions/${encodeURIComponent(sessionId)}/messages/${messageId}/trace`,
+    ),
 }
 
 export interface StarterQuestion {
@@ -309,6 +314,7 @@ export interface SessionTranscriptMessage {
   sources: { index?: number; title?: string; url?: string | null }[]
   created_at: string
   channel: string
+  trace_available?: boolean
   delivery: SessionDelivery
 }
 

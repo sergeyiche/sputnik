@@ -10,6 +10,7 @@ Thumbs.db
 
 # Secrets & local env
 .env
+.secrets/
 .env.local
 .env.*.local
 !.env.example
@@ -63,3 +64,4 @@ docker-compose.override.yml
 
 # Локальный DOCKER_CONFIG для сборки образов (обход ограничений записи buildx)
 .docker-config/
+data/trace_cache/

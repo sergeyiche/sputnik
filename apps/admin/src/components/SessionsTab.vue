@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type SessionSummary, type SessionTranscript } from '../api'
 import { formatDate } from '../format'
 import { adminRoute, navigate } from '../router'
+import TraceModal from './TraceModal.vue'
 
 type ChannelFilter = 'all' | 'widget' | 'max' | 'vk' | 'sms'
 
@@ -42,6 +43,7 @@ const loadingList = ref(false)
 const loadingTranscript = ref(false)
 const error = ref('')
 const channelFilter = ref<ChannelFilter>('all')
+const traceMessageId = ref<number | null>(null)
 
 let disposed = false
 let transcriptRequest = 0
@@ -69,6 +71,14 @@ watch(
     } finally {
       if (request === transcriptRequest) loadingTranscript.value = false
     }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => adminRoute.traceId,
+  (value) => {
+    traceMessageId.value = value
   },
   { immediate: true },
 )
@@ -113,7 +123,21 @@ async function loadList(before?: string) {
 
 function selectSession(id: string) {
   if (id === adminRoute.sessionId) return
-  navigate({ tab: 'sessions', sessionId: id })
+  navigate({ tab: 'sessions', sessionId: id, traceId: null })
+}
+
+function openTrace(messageId: number) {
+  if (!transcript.value) return
+  navigate({ tab: 'sessions', sessionId: transcript.value.session_id, traceId: messageId })
+}
+
+function closeTrace() {
+  traceMessageId.value = null
+  if (!transcript.value) return
+  navigate(
+    { tab: 'sessions', sessionId: transcript.value.session_id, traceId: null },
+    { replace: true },
+  )
 }
 
 function sourceTitle(source: { title?: string; index?: number }): string {
@@ -250,6 +274,14 @@ function channelsOf(item: SessionSummary): string[] {
               <span v-if="kindLabel(message.delivery.kind)" class="badge badge--kind">
                 {{ kindLabel(message.delivery.kind) }}
               </span>
+              <button
+                v-if="message.role === 'assistant' && message.trace_available"
+                class="btn btn--small turn__trace"
+                type="button"
+                @click="openTrace(message.id)"
+              >
+                Трассировка
+              </button>
               <time>{{ formatDate(message.created_at) }}</time>
             </header>
             <p>{{ message.content }}</p>
@@ -265,6 +297,12 @@ function channelsOf(item: SessionSummary): string[] {
         </template>
       </section>
     </div>
+    <TraceModal
+      v-if="traceMessageId && transcript"
+      :session-id="transcript.session_id"
+      :message-id="traceMessageId"
+      @close="closeTrace"
+    />
   </div>
 </template>
 
@@ -473,6 +511,10 @@ a.thread__profile:hover {
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg);
+}
+
+.turn__trace {
+  margin-left: auto;
 }
 
 .turn__error {

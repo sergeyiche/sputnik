@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass, replace
 from typing import AsyncGenerator
@@ -38,6 +39,10 @@ from packages.integrations.gigachat.errors import is_gigachat_auth_error
 from packages.integrations.mailtrap import MailtrapMailer
 from packages.knowledge.base import RetrievedChunk
 from packages.rag.pipeline import RAGPipeline, RAGResponse
+from packages.rag.trace import TurnTrace
+from packages.rag.trace_cache import TraceCacheError
+from packages.rag.trace_cache import enabled as trace_cache_enabled
+from packages.rag.trace_cache import write as write_trace_cache
 from packages.rag.prompts import strip_trailing_disclaimer
 from packages.security.disclaimer import (
     MEDICAL_DISCLAIMER,
@@ -121,6 +126,158 @@ class PreparedTurn:
     extra_chunks: tuple[RetrievedChunk, ...] = ()
 
 
+def _persist_trace(trace: TurnTrace | None) -> None:
+    """Write the JSON trace. Never let a trace failure change the answer."""
+    if trace is None or not trace_cache_enabled():
+        return
+    try:
+        write_trace_cache(trace.to_dict())
+    except TraceCacheError as exc:
+        logging.getLogger("uvicorn.error").warning("Trace cache write failed: %s", exc)
+    except Exception:
+        logging.getLogger("uvicorn.error").exception("Trace cache write failed")
+
+
+def _rag_model_info(rag) -> dict:
+    method = getattr(rag, "model_info", None)
+    if callable(method):
+        return method()
+    return {
+        "provider": os.getenv("LLM_PROVIDER", "gigachat"),
+        "name": os.getenv("GIGACHAT_MODEL", "GigaChat-2"),
+        "temperature": float(os.getenv("LLM_TEMPERATURE", "0.3")),
+        "max_tokens": int(os.getenv("LLM_MAX_TOKENS", "1200")),
+    }
+
+
+def _finish_trace(
+    trace: TurnTrace | None,
+    *,
+    session_id: str,
+    message_id: int,
+    channel: str = "widget",
+    status: str | None = None,
+    answer: str | None = None,
+    sources: list[dict] | None = None,
+    reason: str | None = None,
+    error: str | None = None,
+    model: dict | None = None,
+) -> None:
+    if trace is None:
+        return
+    trace.session.update(
+        {
+            "id": session_id,
+            "message_id": int(message_id or 0),
+            "channel": channel,
+            "created_at": trace.session.get("created_at") or trace.created_at,
+        }
+    )
+    if model:
+        trace.model = model
+    if not trace.result:
+        trace.set_result(
+            status=status or "direct",
+            answer=answer or "",
+            sources=sources or [],
+            reason=reason,
+            error=error,
+        )
+    else:
+        if status:
+            trace.result["status"] = status
+        if answer is not None:
+            trace.result["answer"] = answer
+        if sources is not None:
+            trace.result["sources"] = sources
+        if reason:
+            trace.result["reason"] = reason
+        if error:
+            trace.result["error"] = error
+    _persist_trace(trace)
+
+
+def _trace_prompt_meta(trace: TurnTrace | None) -> None:
+    if trace is None:
+        return
+    try:
+        meta = get_system_prompt_store().active_meta()
+        trace.prompt.update(
+            {
+                "mode": meta.get("mode"),
+                "version_id": meta.get("version_id"),
+                "version_created_at": meta.get("created_at"),
+            }
+        )
+    except Exception:
+        logging.getLogger("uvicorn.error").exception("Trace prompt metadata failed")
+
+
+def _trace_prepared(
+    trace: TurnTrace | None,
+    prepared: PreparedTurn,
+    *,
+    branch: str,
+    continuation: bool,
+    question: str,
+) -> None:
+    if trace is None:
+        return
+    trace.session["id"] = prepared.session_id
+    trace.routing.update(
+        {
+            "branch": branch,
+            "continuation": bool(continuation),
+            "search_query": prepared.search_query,
+            "new_topic": prepared.new_topic,
+            "prompt_topic": prepared.prompt_topic,
+            "prompt_meaning": prepared.prompt_meaning,
+            "exact_lookup": bool(prepared.extra_chunks),
+        }
+    )
+    skill = prepared.skill_turn
+    if skill is not None:
+        trace.routing["skills"] = skill.payload()
+        trace.routing["skill_effects"] = {
+            "search_query_changed": (skill.search_query or "").strip()
+            != (question or "").strip(),
+            "boost_sources": list(skill.boost_sources or []),
+            "system_prompt_changed": skill.system_prompt is not None,
+            "suggestions": list(skill.suggestions or ()),
+        }
+    else:
+        trace.routing["skills"] = []
+        trace.routing["skill_effects"] = {
+            "search_query_changed": False,
+            "boost_sources": [],
+            "system_prompt_changed": False,
+            "suggestions": [],
+        }
+    if prepared.workflow is not None:
+        trace.routing["workflow"] = {
+            "mode": getattr(prepared.workflow, "mode", None),
+            "answer_suffix": getattr(prepared.workflow, "answer_suffix", ""),
+            "action": getattr(prepared.action, "tool", None) if prepared.action else None,
+        }
+    if prepared.extra_chunks:
+        trace.retrieval = {
+            "query": prepared.search_query,
+            "exact_lookup": True,
+            "chunks": [
+                {
+                    "source": chunk.source,
+                    "chunk_index": (chunk.metadata or {}).get("chunk_index"),
+                    "score": chunk.score,
+                    "content": chunk.content,
+                    "in_context": True,
+                    "cited": False,
+                    "hidden": False,
+                }
+                for chunk in prepared.extra_chunks
+            ],
+        }
+
+
 @router.post("/chat", response_model=None)
 async def chat(
     request: ChatRequest,
@@ -133,26 +290,36 @@ async def chat(
 ):
     tenant = _require_chat_tenant()
     tenant_id = None if tenant is None else tenant.id
+    raw_session_id = http_request.headers.get("x-session-id") or session_id
+    trace = TurnTrace.start(
+        tenant=tenant,
+        session_id=_clean_session_id(raw_session_id) or "",
+        question=request.message,
+        stream=request.stream,
+        channel="widget",
+    )
     try:
         prepared = _prepare_turn(
             rag,
             dialogue,
             tenant_id,
-            http_request.headers.get("x-session-id") or session_id,
+            raw_session_id,
             request.message,
+            trace=trace,
         )
     except Exception as exc:
         logging.getLogger("uvicorn.error").exception(
             "Chat preparation failed for tenant %s: %s", _tenant_label(tenant), exc
         )
         _record_chat_error(tenant, exc)
-        raw_session_id = http_request.headers.get("x-session-id") or session_id
         return _llm_failure_response(
             dialogue,
             tenant,
             tenant_id,
             session_id=_clean_session_id(raw_session_id) or str(uuid.uuid4()),
             user_text=request.message,
+            trace=trace,
+            status="error",
         )
     if prepared.action is not None:
         prepared = _execute_action(
@@ -165,6 +332,13 @@ async def chat(
             question=request.message,
             care_service=care_service,
         )
+        _trace_prepared(
+            trace,
+            prepared,
+            branch="workflow",
+            continuation=bool(prepared.prompt_meaning),
+            question=request.message,
+        )
 
     if (prepared.clarification or prepared.direct_answer) and not request.stream:
         return _direct_response(
@@ -174,11 +348,12 @@ async def chat(
             tenant_id,
             prepared,
             request.message,
+            trace=trace,
         )
 
     if request.stream:
         streamed = StreamingResponse(
-            _stream_answer(rag, dialogue, tenant_id, prepared, request.message, tenant),
+            _stream_answer(rag, dialogue, tenant_id, prepared, request.message, tenant, trace=trace),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -203,6 +378,7 @@ async def chat(
             boost_limit=(skill.boost_limit if skill else 1),
             extra_chunks=list(prepared.extra_chunks),
             skills=(skill.payload() if skill else []),
+            trace=trace,
         )
     except Exception as exc:
         logging.getLogger("uvicorn.error").exception(
@@ -217,17 +393,29 @@ async def chat(
             user_text=request.message,
             topic=prepared.new_topic,
             skills=skill.payload() if skill else [],
+            trace=trace,
+            status="fallback",
         )
 
     disclaimer = _disclaimer_for(tenant)
     answer = _with_answer_suffix(result.answer, prepared.answer_suffix)
-    sid = dialogue.record_exchange(
+    sid, assistant_id = dialogue.record_exchange(
         prepared.session_id,
         tenant_id=tenant_id,
         user_text=request.message,
         answer_text=answer,
         sources=result.sources,
         topic=prepared.new_topic,
+        return_ids=True,
+    )
+    _finish_trace(
+        trace,
+        session_id=sid,
+        message_id=assistant_id,
+        status=(trace.result.get("status") if trace and trace.result else "ok") or "ok",
+        answer=answer,
+        sources=result.sources,
+        model=_rag_model_info(rag),
     )
     _persist_memories(
         dialogue,
@@ -298,6 +486,7 @@ def _query_with_auth_retry(
     boost_limit: int = 1,
     extra_chunks: list[RetrievedChunk] | None = None,
     skills: list[dict] | None = None,
+    trace: TurnTrace | None = None,
 ) -> RAGResponse:
     kwargs = dict(
         search_query=search_query,
@@ -308,6 +497,7 @@ def _query_with_auth_retry(
         boost_limit=boost_limit,
         extra_chunks=extra_chunks,
         skills=skills,
+        trace=trace,
     )
     try:
         return rag.query(message, history=history, **kwargs)
@@ -315,7 +505,10 @@ def _query_with_auth_retry(
         if not is_gigachat_auth_error(exc):
             raise
         rag = _refresh_gigachat_clients()
-        return rag.query(message, history=history, **kwargs)
+        result = rag.query(message, history=history, **kwargs)
+        if trace is not None and trace.result:
+            trace.result["attempts"] = 2
+        return result
 
 
 def _prepare_turn(
@@ -324,6 +517,7 @@ def _prepare_turn(
     tenant_id: int | None,
     raw_session_id: str | None,
     question: str,
+    trace: TurnTrace | None = None,
 ) -> PreparedTurn:
     session_key = _clean_session_id(raw_session_id)
     existing = dialogue.get(session_key, tenant_id=tenant_id) if session_key else None
@@ -331,8 +525,10 @@ def _prepare_turn(
     topic = existing.topic if existing else ""
     session_id = existing.session_id if existing else (session_key or str(uuid.uuid4()))
 
+    if trace is not None:
+        trace.session["id"] = session_id
     if is_suspicious_query(question):
-        return PreparedTurn(
+        prepared = PreparedTurn(
             session_id=session_id,
             history=history,
             search_query=question.strip(),
@@ -340,12 +536,14 @@ def _prepare_turn(
             prompt_topic="",
             prompt_meaning="",
         )
+        _trace_prepared(trace, prepared, branch="suspicious", continuation=False, question=question)
+        return prepared
 
     store = get_platform_store()
     attention_on = is_attention_enabled(store, tenant_id)
     continuation = bool(attention_on and history and is_followup(question))
     if continuation:
-        search_query, new_topic = _resolve(rag, topic, history, question)
+        search_query, new_topic = _resolve(rag, topic, history, question, trace=trace)
     else:
         text = question.strip()
         search_query, new_topic = text, text
@@ -360,7 +558,7 @@ def _prepare_turn(
         skill=workflow_skill,
     )
     if workflow is not None and workflow.mode == "direct":
-        return PreparedTurn(
+        prepared = PreparedTurn(
             session_id=session_id,
             history=history,
             search_query=search_query,
@@ -372,9 +570,12 @@ def _prepare_turn(
             direct_answer=workflow.answer,
             action=workflow.action,
         )
+        _trace_prepared(trace, prepared, branch="workflow", continuation=continuation, question=question)
+        return prepared
     answer_suffix = workflow.answer_suffix if workflow is not None else ""
 
     base_prompt = get_system_prompt_store().active_text()
+    _trace_prompt_meta(trace)
     skill_turn = apply_skills(
         store=store,
         router_factory=get_skill_router,
@@ -395,12 +596,17 @@ def _prepare_turn(
         skill_turn=skill_turn,
         base_prompt=base_prompt,
     )
+    if trace is not None:
+        trace.prompt["memory_block"] = bool(memory_facts)
+    before_care = skill_turn.system_prompt
     skill_turn = _attach_care_card(
         skill_turn,
         tenant_id=tenant_id,
         session_id=session_id,
         base_prompt=base_prompt,
     )
+    if trace is not None:
+        trace.prompt["care_card"] = skill_turn.system_prompt != before_care
 
     # Slot filling runs after routing: the skill decides which facts it needs
     # before the model is allowed to answer.
@@ -412,7 +618,7 @@ def _prepare_turn(
         context=search_query,
     )
     if adjustment.clarification:
-        return PreparedTurn(
+        prepared = PreparedTurn(
             session_id=session_id,
             history=history,
             search_query=search_query,
@@ -425,6 +631,8 @@ def _prepare_turn(
             answer_suffix=answer_suffix,
             clarification=adjustment.clarification,
         )
+        _trace_prepared(trace, prepared, branch="clarification", continuation=continuation, question=question)
+        return prepared
     if adjustment.city:
         search_query = _add_city(search_query, adjustment.city)
         new_topic = _add_city(new_topic, adjustment.city)
@@ -439,7 +647,7 @@ def _prepare_turn(
                 boost_sources=boost_sources,
             )
 
-    return PreparedTurn(
+    prepared = PreparedTurn(
         session_id=session_id,
         history=history,
         search_query=search_query,
@@ -454,6 +662,14 @@ def _prepare_turn(
         direct_answer=adjustment.direct_answer,
         extra_chunks=adjustment.exact_chunks,
     )
+    _trace_prepared(
+        trace,
+        prepared,
+        branch="exact_lookup" if prepared.extra_chunks else "answer",
+        continuation=continuation,
+        question=question,
+    )
+    return prepared
 
 
 def _add_city(text: str, city: str) -> str:
@@ -734,6 +950,7 @@ def _direct_response(
     tenant_id: int | None,
     prepared: PreparedTurn,
     message: str,
+    trace: TurnTrace | None = None,
 ) -> Response:
     """Answer from a slot question or an exact lookup without retrieval/LLM."""
     disclaimer = _disclaimer_for(tenant)
@@ -742,14 +959,42 @@ def _direct_response(
         text = f"{text.rstrip()}\n\n{prepared.answer_suffix.strip()}"
     answer = text
     sources = _direct_sources(tenant, prepared) if prepared.direct_answer else []
-    sid = dialogue.record_exchange(
+    sid, assistant_id = dialogue.record_exchange(
         prepared.session_id,
         tenant_id=tenant_id,
         user_text=message,
         answer_text=answer,
         sources=sources,
         topic=prepared.new_topic,
+        return_ids=True,
     )
+    if trace is not None:
+        if prepared.clarification:
+            reason = "clarification"
+        elif prepared.extra_chunks:
+            reason = "exact_lookup"
+        elif prepared.workflow is not None or prepared.action is not None:
+            reason = "workflow"
+        else:
+            reason = "direct"
+        trace.set_result(
+            status="direct",
+            answer=answer,
+            llm_called=False,
+            reason=reason,
+            sources=sources,
+            latency_ms=0,
+        )
+        _finish_trace(
+            trace,
+            session_id=sid,
+            message_id=assistant_id,
+            status="direct",
+            answer=answer,
+            sources=sources,
+            reason=reason,
+            model=_rag_model_info(rag),
+        )
     _persist_memories(
         dialogue,
         rag,
@@ -798,6 +1043,8 @@ def _llm_failure_response(
     user_text: str,
     topic: str = "",
     skills: list[dict] | None = None,
+    trace: TurnTrace | None = None,
+    status: str = "error",
 ) -> Response:
     """Polite 200 fallback: the widget always gets an assistant reply, never a 5xx.
 
@@ -806,14 +1053,35 @@ def _llm_failure_response(
     """
     disclaimer = _disclaimer_for(tenant)
     answer = LLM_FALLBACK_ANSWER
-    sid = dialogue.record_exchange(
+    sid, assistant_id = dialogue.record_exchange(
         session_id,
         tenant_id=tenant_id,
         user_text=user_text,
         answer_text=answer,
         sources=[],
         topic=topic,
+        return_ids=True,
     )
+    if trace is not None:
+        reason = "preparation_error" if status == "error" else "llm_failure"
+        trace.set_result(
+            status=status,
+            answer=answer,
+            llm_called=status != "error",
+            reason=reason,
+            sources=[],
+            error=reason,
+        )
+        _finish_trace(
+            trace,
+            session_id=sid,
+            message_id=assistant_id,
+            status=status,
+            answer=answer,
+            sources=[],
+            reason=reason,
+            error=reason,
+        )
     payload = ChatResponse(
         answer=answer,
         sources=[],
@@ -867,9 +1135,17 @@ def _resolve(
     topic: str,
     history: list[dict[str, str]],
     question: str,
+    *,
+    trace: TurnTrace | None = None,
 ) -> tuple[str, str]:
     def attempt(pipeline: RAGPipeline) -> tuple[str, str]:
-        return resolve_turn(getattr(pipeline, "llm", None), topic=topic, history=history, question=question)
+        return resolve_turn(
+            getattr(pipeline, "llm", None),
+            topic=topic,
+            history=history,
+            question=question,
+            trace=trace,
+        )
 
     try:
         return attempt(rag)
@@ -893,6 +1169,7 @@ async def _stream_answer(
     prepared: PreparedTurn,
     message: str,
     tenant,
+    trace: TurnTrace | None = None,
 ) -> AsyncGenerator[str, None]:
     if prepared.clarification or prepared.direct_answer:
         disclaimer = _disclaimer_for(tenant)
@@ -902,14 +1179,42 @@ async def _stream_answer(
         answer = text
         sources = _direct_sources(tenant, prepared) if prepared.direct_answer else []
         yield f"data: {json.dumps({'token': answer}, ensure_ascii=False)}\n\n"
-        sid = dialogue.record_exchange(
+        sid, assistant_id = dialogue.record_exchange(
             prepared.session_id,
             tenant_id=tenant_id,
             user_text=message,
             answer_text=answer,
             sources=sources,
             topic=prepared.new_topic,
+            return_ids=True,
         )
+        if trace is not None:
+            if prepared.clarification:
+                reason = "clarification"
+            elif prepared.extra_chunks:
+                reason = "exact_lookup"
+            elif prepared.workflow is not None or prepared.action is not None:
+                reason = "workflow"
+            else:
+                reason = "direct"
+            trace.set_result(
+                status="direct",
+                answer=answer,
+                llm_called=False,
+                reason=reason,
+                sources=sources,
+                latency_ms=0,
+            )
+            _finish_trace(
+                trace,
+                session_id=sid,
+                message_id=assistant_id,
+                status="direct",
+                answer=answer,
+                sources=sources,
+                reason=reason,
+                model=_rag_model_info(rag),
+            )
         _persist_memories(
             dialogue,
             rag,
@@ -952,6 +1257,7 @@ async def _stream_answer(
             extra_chunks=list(prepared.extra_chunks),
             skills=skills,
             suffix=prepared.answer_suffix,
+            trace=trace,
         ):
             if isinstance(item, dict):
                 sources = item.get("sources", [])
@@ -974,6 +1280,9 @@ async def _stream_answer(
             "Chat stream failed for tenant %s: %s", _tenant_label(tenant), exc
         )
         _record_chat_error(tenant, exc)
+        if trace is not None:
+            trace.result["status"] = "fallback"
+            trace.result["error"] = type(exc).__name__
         if full_answer:
             apology = f"\n\n{LLM_FALLBACK_ANSWER}"
         else:
@@ -981,13 +1290,14 @@ async def _stream_answer(
         full_answer += apology
         yield f"data: {json.dumps({'token': apology}, ensure_ascii=False)}\n\n"
 
-    sid = dialogue.record_exchange(
+    sid, assistant_id = dialogue.record_exchange(
         prepared.session_id,
         tenant_id=tenant_id,
         user_text=message,
         answer_text=full_answer,
         sources=sources,
         topic=prepared.new_topic,
+        return_ids=True,
     )
     _persist_memories(
         dialogue,
@@ -998,6 +1308,20 @@ async def _stream_answer(
         user_text=message,
     )
     _record_stream_usage(tenant, sources)
+    if trace is not None:
+        if trace.result and trace.result.get("error"):
+            status = "fallback"
+        else:
+            status = (trace.result.get("status") if trace.result else "ok") or "ok"
+        _finish_trace(
+            trace,
+            session_id=sid,
+            message_id=assistant_id,
+            status=status,
+            answer=full_answer,
+            sources=sources,
+            model=_rag_model_info(rag),
+        )
     suggestions = await _resolve_suggestions(
         rag,
         dialogue,

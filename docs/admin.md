@@ -75,6 +75,21 @@ PASSWORD_RESET_TTL_MINUTES=60
 
 Изменения в `config/knowledge_sources.json` (названия источников, запрет скачивания) применяются без импорта.
 
+## Трассировка ответа
+
+Во вкладке **Сессии** у ответа ассистента, для которого есть JSON-файл трейса, показывается кнопка **Трассировка**. Она открывает окно с навыками, поисковым запросом, полными чанками, итоговым промптом, моделью, токенами, латентностью и источниками. Ссылка на окно сохраняется в URL (`?session=…&trace=…`).
+
+Файлы трейсов лежат в `data/trace_cache/tenants/<slug>/<session>/<message_id>.json` и являются источником истины. Кнопка есть только при наличии файла. Для локальной проверки:
+
+```bash
+./scripts/trace-cache.sh list --tenant parkinson --limit 10
+./scripts/trace-cache.sh get --message-id <id>
+./scripts/trace-cache.sh verify --message-id <id>
+./scripts/trace-cache-purge.sh --dry-run
+```
+
+Retention — 30 дней, очистка запускается cron раз в сутки. Подробная спецификация: [`docs/cmp7-answer-trace.md`](cmp7-answer-trace.md).
+
 ## Безопасность
 
 - Сессия — `httpOnly`, `SameSite=Strict` cookie на путь `/v1/admin`; хранится в памяти API (перезапуск API = повторный вход).

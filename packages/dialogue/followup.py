@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from packages.integrations.gigachat.errors import is_gigachat_auth_error
+from packages.rag.trace import TurnTrace
 
 FOLLOWUP_MAX_LEN = 18
 # A short answer ("Краснодар", "а дозировку?") belongs to the current topic.
@@ -82,6 +83,7 @@ def resolve_turn(
     topic: str,
     history: Sequence[dict[str, str]] | None,
     question: str,
+    trace: TurnTrace | None = None,
 ) -> tuple[str, str]:
     """Return ``(search_query, new_topic)``.
 
@@ -92,19 +94,44 @@ def resolve_turn(
     """
     question = question.strip()
     turns = [msg for msg in (history or []) if (msg.get("content") or "").strip()]
+    if trace is not None:
+        trace.routing.setdefault(
+            "rewrite",
+            {
+                "used": False,
+                "reason": "standalone",
+                "system": None,
+                "user": None,
+                "response": None,
+                "fallback": False,
+                "latency_ms": None,
+            },
+        )
     if not turns or not is_followup(question):
         return question, question
 
     anchor = topic.strip() or _first_user_message(turns)
+    if trace is not None:
+        trace.routing["rewrite"]["used"] = True
+        trace.routing["rewrite"]["reason"] = "fallback_no_llm"
+        trace.routing["rewrite"]["fallback"] = True
     if llm is None:
         return fallback_standalone(anchor, question), anchor or question
 
     try:
-        standalone = _rewrite_with_llm(llm, topic=anchor, history=turns, question=question)
+        standalone = _rewrite_with_llm(
+            llm, topic=anchor, history=turns, question=question, trace=trace
+        )
     except Exception as exc:
         if is_gigachat_auth_error(exc):
             raise
+        if trace is not None:
+            trace.routing["rewrite"]["fallback"] = True
+            trace.routing["rewrite"]["reason"] = "fallback_error"
         return fallback_standalone(anchor, question), anchor or question
+    if trace is not None:
+        trace.routing["rewrite"]["fallback"] = False
+        trace.routing["rewrite"]["reason"] = "followup"
 
     if _normalized(standalone) == _normalized(question):
         # The model may return the utterance unchanged because it is already a
@@ -142,7 +169,10 @@ def _rewrite_with_llm(
     topic: str,
     history: Sequence[dict[str, str]],
     question: str,
+    trace: TurnTrace | None = None,
 ) -> str:
+    import time
+
     from langchain_core.messages import HumanMessage, SystemMessage
 
     prompt = (
@@ -150,8 +180,18 @@ def _rewrite_with_llm(
         f"Последние реплики:\n{_history_excerpt(history) or 'нет'}\n\n"
         f"Новая реплика: {question}"
     )
+    started = time.perf_counter()
     response = llm.invoke([SystemMessage(content=_REWRITE_SYSTEM), HumanMessage(content=prompt)])
     raw = response.content if isinstance(response.content, str) else str(response.content)
+    if trace is not None:
+        trace.routing["rewrite"].update(
+            {
+                "system": _REWRITE_SYSTEM,
+                "user": prompt,
+                "response": raw,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+            }
+        )
     line = raw.strip().splitlines()[0].strip() if raw.strip() else ""
     line = line.strip("\"'«»").strip()
     if not line:

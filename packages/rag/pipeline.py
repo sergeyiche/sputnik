@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -19,6 +20,7 @@ from packages.rag.prompts import (
     get_system_prompt,
     strip_trailing_disclaimer,
 )
+from packages.rag.trace import TurnTrace
 from packages.security.disclaimer import (
     CRISIS_ANSWER,
     MEDICAL_DISCLAIMER,
@@ -54,6 +56,61 @@ SUSPICIOUS_ANSWER = (
     "Пожалуйста, переформулируйте ваш вопрос."
 )
 
+_CITATION_MARKER = re.compile(r"\[(\d+(?:\s*[,;]\s*\d+)*)\]")
+
+
+def _message_payload(messages: list[BaseMessage]) -> list[dict]:
+    payload: list[dict] = []
+    for message in messages:
+        role = "assistant"
+        if isinstance(message, SystemMessage):
+            role = "system"
+        elif isinstance(message, HumanMessage):
+            role = "user"
+        payload.append({"role": role, "content": message.content})
+    return payload
+
+
+def _raw_citations(text: str) -> list[int]:
+    numbers: list[int] = []
+    for match in _CITATION_MARKER.finditer(text or ""):
+        for raw in re.split(r"\s*[,;]\s*", match.group(1)):
+            try:
+                value = int(raw)
+            except ValueError:
+                continue
+            if value not in numbers:
+                numbers.append(value)
+    return numbers
+
+
+def _usage_from_chunk(chunk: object) -> tuple[int, int] | None:
+    meta = getattr(chunk, "usage_metadata", None) or {}
+    if isinstance(meta, dict) and (meta.get("input_tokens") or meta.get("output_tokens")):
+        return int(meta.get("input_tokens") or 0), int(meta.get("output_tokens") or 0)
+    raw = getattr(chunk, "response_metadata", None) or {}
+    usage = {}
+    if isinstance(raw, dict):
+        usage = raw.get("token_usage") or raw.get("usage") or {}
+    if isinstance(usage, dict) and (
+        usage.get("prompt_tokens") or usage.get("completion_tokens")
+    ):
+        return int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+    return None
+
+
+def _chunk_payload(chunk: RetrievedChunk, *, in_context: bool) -> dict:
+    metadata = chunk.metadata or {}
+    return {
+        "source": chunk.source,
+        "chunk_index": metadata.get("chunk_index"),
+        "score": chunk.score,
+        "content": chunk.content,
+        "in_context": in_context,
+        "cited": False,
+        "hidden": False,
+    }
+
 
 @dataclass
 class RAGResponse:
@@ -63,6 +120,7 @@ class RAGResponse:
     tokens_in: int = 0
     tokens_out: int = 0
     skills: list[dict] | None = None
+    trace: TurnTrace | None = None
 
 
 def _has_answer_depth(skills: list[dict] | None) -> bool:
@@ -125,6 +183,20 @@ class RAGPipeline:
     def llm(self) -> BaseChatModel:
         return self._llm
 
+    def model_info(self) -> dict:
+        provider = os.getenv("LLM_PROVIDER", "gigachat").lower()
+        if provider == "openai":
+            name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        else:
+            name = os.getenv("GIGACHAT_MODEL", "GigaChat-2")
+        return {
+            "provider": provider,
+            "name": name,
+            "temperature": float(os.getenv("LLM_TEMPERATURE", "0.3")),
+            "max_tokens": int(os.getenv("LLM_MAX_TOKENS", "1200")),
+            "timeout_seconds": float(os.getenv("GIGACHAT_TIMEOUT", "60")),
+        }
+
     def _describe_source(self, document: str) -> dict:
         if self._source_catalog is None:
             return {"source": document, "title": document.rsplit(".", 1)[0], "url": None}
@@ -161,13 +233,23 @@ class RAGPipeline:
             parts.append(f"[{number}] Документ: «{title}»\n{body}")
         return "\n\n".join(parts)
 
-    def _finalize_answer(self, answer: str, chunks: list[RetrievedChunk]) -> tuple[str, list[dict]]:
+    def _finalize_answer(
+        self,
+        answer: str,
+        chunks: list[RetrievedChunk],
+        *,
+        trace: TurnTrace | None = None,
+    ) -> tuple[str, list[dict]]:
         """Normalize citations and return only the sources actually cited in the answer."""
         numbers = self._document_numbers(chunks)
         visible = {doc: n for doc, n in numbers.items() if not self._is_hidden(doc)}
+        raw = _raw_citations(answer)
+        hidden_numbers = [n for doc, n in numbers.items() if self._is_hidden(doc)]
+
         if not self._show_sources:
-            return strip_citations(answer), []
-        cleaned, cited = normalize_citations(answer, set(visible.values()))
+            cleaned, cited = strip_citations(answer), []
+        else:
+            cleaned, cited = normalize_citations(answer, set(visible.values()))
 
         best_score: dict[str, float | None] = {}
         for chunk in chunks:
@@ -180,6 +262,21 @@ class RAGPipeline:
             {"index": number, **self._describe_source(by_number[number]), "score": best_score.get(by_number[number])}
             for number in sorted(cited)
         ]
+        citations = {
+            "raw": raw,
+            "valid": list(cited),
+            "removed": [number for number in raw if number not in cited],
+            "hidden": hidden_numbers,
+        }
+        if trace is not None:
+            cited_set = set(cited)
+            for item in (trace.retrieval.get("chunks") or []):
+                number = numbers.get(str(item.get("source") or ""))
+                if number is not None and number in cited_set:
+                    item["cited"] = True
+                item["hidden"] = bool(number is not None and number in hidden_numbers)
+            trace.result["citations"] = citations
+            trace.result["sources"] = sources
         return cleaned, sources
 
     def _retrieve(
@@ -189,10 +286,12 @@ class RAGPipeline:
         boost_sources: list[str] | None = None,
         boost_limit: int = 1,
         extra_chunks: list[RetrievedChunk] | None = None,
+        trace: TurnTrace | None = None,
     ) -> list[RetrievedChunk]:
         fetch_k = max(self._top_k, int(os.getenv("RAG_FETCH_K", str(self._top_k * 2))))
         max_distance = os.getenv("RAG_MAX_DISTANCE", "").strip()
         chunks = self._vector_store.similarity_search(query, k=fetch_k)
+        found = len(chunks)
 
         if max_distance:
             try:
@@ -201,6 +300,7 @@ class RAGPipeline:
                 chunks = [c for c in chunks if c.score is not None and c.score <= limit]
             except ValueError:
                 pass
+        after_distance = len(chunks)
 
         # Prefer source diversity among top results
         selected: list[RetrievedChunk] = []
@@ -213,6 +313,7 @@ class RAGPipeline:
             per_source[chunk.source] = count + 1
             if len(selected) >= self._top_k:
                 break
+        after_diversity = len(selected)
 
         if len(selected) < min(self._top_k, len(chunks)):
             for chunk in chunks:
@@ -245,8 +346,24 @@ class RAGPipeline:
             selected = [chunk for chunk in selected if chunk.source not in exact_sources]
             selected = [*extra_chunks, *selected]
 
-        return selected
+        if trace is not None:
+            trace.retrieval = {
+                "query": query,
+                "top_k": self._top_k,
+                "fetch_k": fetch_k,
+                "max_distance": max_distance or None,
+                "boost_sources": list(boost_sources or []),
+                "exact_lookup": bool(extra_chunks),
+                "found": found,
+                "chunks": [_chunk_payload(chunk, in_context=True) for chunk in selected],
+                "dropped": {
+                    "by_distance": max(0, found - after_distance),
+                    "by_diversity": max(0, after_distance - after_diversity),
+                    "duplicates": 0,
+                },
+            }
 
+        return selected
     def _history_messages(self, history: list[dict[str, str]] | None) -> list[BaseMessage]:
         messages: list[BaseMessage] = []
         if not history:
@@ -272,6 +389,7 @@ class RAGPipeline:
         system_prompt: str | None = None,
         exact_lookup: bool = False,
         style_suffix: str = "",
+        trace: TurnTrace | None = None,
     ) -> list[BaseMessage]:
         context = self._format_context(chunks) if chunks else EMPTY_CONTEXT
         system_text = system_prompt if system_prompt is not None else self._prompt_text()
@@ -293,11 +411,24 @@ class RAGPipeline:
         )
         if style_suffix:
             user_text = f"{user_text.rstrip()}\n{style_suffix.strip()}\n"
-        return [
+        history_messages = self._history_messages(history)
+        messages = [
             SystemMessage(content=system_text),
-            *self._history_messages(history),
+            *history_messages,
             HumanMessage(content=user_text),
         ]
+        if trace is not None:
+            trace.prompt.update(
+                {
+                    "system": system_text,
+                    "messages": _message_payload(messages),
+                    "history_messages": len(history_messages),
+                    "style_suffix_applied": bool(style_suffix),
+                    "exact_lookup_block": bool(exact_lookup),
+                    "show_sources": self._show_sources,
+                }
+            )
+        return messages
 
     def query(
         self,
@@ -312,20 +443,42 @@ class RAGPipeline:
         boost_limit: int = 1,
         extra_chunks: list[RetrievedChunk] | None = None,
         skills: list[dict] | None = None,
+        trace: TurnTrace | None = None,
     ) -> RAGResponse:
+        started = time.perf_counter()
+        if trace is not None:
+            trace.model = self.model_info()
         if is_suspicious_query(question):
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=SUSPICIOUS_ANSWER,
+                    llm_called=False,
+                    reason="suspicious",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
             return RAGResponse(
                 answer=SUSPICIOUS_ANSWER,
                 sources=[],
                 chunks_used=0,
                 skills=skills or [],
+                trace=trace,
             )
         if is_crisis_query(question):
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=CRISIS_ANSWER,
+                    llm_called=False,
+                    reason="crisis",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
             return RAGResponse(
                 answer=CRISIS_ANSWER,
                 sources=[],
                 chunks_used=0,
                 skills=skills or [],
+                trace=trace,
             )
 
         chunks = self._retrieve(
@@ -333,23 +486,40 @@ class RAGPipeline:
             boost_sources=boost_sources,
             boost_limit=boost_limit,
             extra_chunks=extra_chunks,
+            trace=trace,
         )
 
-        response = self._llm.invoke(
-            self._build_messages(
-                question,
-                chunks,
-                history,
-                topic=topic,
-                meaning=meaning,
-                system_prompt=system_prompt,
-                exact_lookup=bool(extra_chunks),
-                style_suffix=ANSWER_DEPTH_SUFFIX if _should_apply_depth(question, skills) else "",
-            )
+        depth_suffix = ANSWER_DEPTH_SUFFIX if _should_apply_depth(question, skills) else ""
+        messages = self._build_messages(
+            question,
+            chunks,
+            history,
+            topic=topic,
+            meaning=meaning,
+            system_prompt=system_prompt,
+            exact_lookup=bool(extra_chunks),
+            style_suffix=depth_suffix,
+            trace=trace,
         )
-        answer_text = response.content if isinstance(response.content, str) else str(response.content)
-        answer_text, sources = self._finalize_answer(answer_text, chunks)
+        llm_started = time.perf_counter()
+        response = self._llm.invoke(messages)
+        latency_ms = int((time.perf_counter() - llm_started) * 1000)
+        raw_answer = response.content if isinstance(response.content, str) else str(response.content)
+        answer_text, sources = self._finalize_answer(raw_answer, chunks, trace=trace)
         tokens_in, tokens_out = _token_usage(response)
+
+        if trace is not None:
+            trace.set_result(
+                status="ok",
+                answer=answer_text,
+                raw_answer=raw_answer,
+                llm_called=True,
+                sources=sources,
+                citations=trace.result.get("citations"),
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                latency_ms=latency_ms,
+            )
 
         return RAGResponse(
             answer=answer_text,
@@ -358,6 +528,7 @@ class RAGPipeline:
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             skills=skills or [],
+            trace=trace,
         )
 
     async def astream_query(
@@ -374,15 +545,35 @@ class RAGPipeline:
         extra_chunks: list[RetrievedChunk] | None = None,
         skills: list[dict] | None = None,
         suffix: str = "",
+        trace: TurnTrace | None = None,
     ):
         """Async generator for SSE: yields text tokens, then a final ``{"sources": [...]}`` dict.
 
         Tokens are sent as generated, so citation markers are not normalized in the stream.
         """
+        started = time.perf_counter()
+        if trace is not None:
+            trace.model = self.model_info()
         if is_suspicious_query(question):
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=SUSPICIOUS_ANSWER,
+                    llm_called=False,
+                    reason="suspicious",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
             yield SUSPICIOUS_ANSWER
             return
         if is_crisis_query(question):
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=CRISIS_ANSWER,
+                    llm_called=False,
+                    reason="crisis",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
             yield CRISIS_ANSWER
             return
 
@@ -391,22 +582,32 @@ class RAGPipeline:
             boost_sources=boost_sources,
             boost_limit=boost_limit,
             extra_chunks=extra_chunks,
+            trace=trace,
+        )
+
+        depth_suffix = ANSWER_DEPTH_SUFFIX if _should_apply_depth(question, skills) else ""
+        messages = self._build_messages(
+            question,
+            chunks,
+            history,
+            topic=topic,
+            meaning=meaning,
+            system_prompt=system_prompt,
+            exact_lookup=bool(extra_chunks),
+            style_suffix=depth_suffix,
+            trace=trace,
         )
 
         full_text = ""
-        async for token in self._llm.astream(
-            self._build_messages(
-                question,
-                chunks,
-                history,
-                topic=topic,
-                meaning=meaning,
-                system_prompt=system_prompt,
-                exact_lookup=bool(extra_chunks),
-                style_suffix=ANSWER_DEPTH_SUFFIX if _should_apply_depth(question, skills) else "",
-            )
-        ):
+        first_token_ms: int | None = None
+        usage: tuple[int, int] | None = None
+        async for token in self._llm.astream(messages):
+            current_usage = _usage_from_chunk(token)
+            if current_usage is not None:
+                usage = current_usage
             if token.content:
+                if first_token_ms is None:
+                    first_token_ms = int((time.perf_counter() - started) * 1000)
                 text = token.content if isinstance(token.content, str) else str(token.content)
                 full_text += text
                 yield text
@@ -416,5 +617,18 @@ class RAGPipeline:
             addition = f"\n\n{suffix}"
             full_text += addition
             yield addition
-        _, sources = self._finalize_answer(full_text, chunks)
+        _, sources = self._finalize_answer(full_text, chunks, trace=trace)
+        if trace is not None:
+            trace.set_result(
+                status="ok",
+                answer=full_text,
+                raw_answer=full_text,
+                llm_called=True,
+                sources=sources,
+                citations=trace.result.get("citations"),
+                tokens_in=usage[0] if usage else None,
+                tokens_out=usage[1] if usage else None,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                first_token_ms=first_token_ms,
+            )
         yield {"sources": sources, "skills": skills or []}

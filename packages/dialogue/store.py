@@ -110,8 +110,9 @@ class DialogueStore:
         sources: list[dict] | None,
         topic: str,
         channel: str = "widget",
-    ) -> str:
-        """Store both turns. Creates the session on the first message and returns its id."""
+        return_ids: bool = False,
+    ) -> str | tuple[str, int]:
+        """Store both turns. Returns the session id, or ``(session_id, assistant_id)``."""
         channel = _clean_channel(channel)
         with self._lock, self._session() as conn:
             sid = _usable_id(conn, session_id, tenant_id)
@@ -144,7 +145,7 @@ class DialogueStore:
                 """,
                 (sid, tenant_id, user_text, now, channel),
             )
-            conn.execute(
+            assistant_cursor = conn.execute(
                 """
                 INSERT INTO chat_messages (
                     session_id, tenant_id, role, content, sources_json, created_at, channel
@@ -160,6 +161,8 @@ class DialogueStore:
                 """,
                 (int(user_cursor.lastrowid or 0), now, sid),
             )
+            if return_ids:
+                return sid, int(assistant_cursor.lastrowid or 0)
             return sid
 
     def record_user_message(

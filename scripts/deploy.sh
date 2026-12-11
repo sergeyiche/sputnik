@@ -38,6 +38,7 @@ log "deploy start: $APP_DIR ($BRANCH <- $REF)"
 git fetch --prune origin
 git checkout -f -B "$BRANCH" "$REF"
 log "code at $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
+export APP_COMMIT="$(git rev-parse --short HEAD)"
 
 # Build sequentially: the API image is heavy and the VPS has little RAM.
 log "building api image"

@@ -73,6 +73,19 @@ class SystemPromptStore:
             mode, content, _version_id = self._resolve()
             return content if mode == "version" else self._default_body()
 
+    def active_meta(self) -> dict:
+        """Mode and version metadata without loading the whole history."""
+        with self._lock:
+            mode, _content, version_id = self._resolve()
+            if mode == "version" and version_id:
+                version = self._read_version(version_id)
+                return {
+                    "mode": "version",
+                    "version_id": version_id,
+                    "created_at": version.created_at.isoformat() if version else None,
+                }
+            return {"mode": "default", "version_id": None, "created_at": None}
+
     def snapshot(self) -> PromptSnapshot:
         with self._lock:
             return self._snapshot()

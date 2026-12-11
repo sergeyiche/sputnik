@@ -75,3 +75,133 @@ export interface IngestState {
   duration_seconds: number | null
   error: string | null
 }
+
+export interface TraceChunk {
+  source: string
+  chunk_index: number | null
+  score: number | null
+  content: string
+  in_context: boolean
+  cited: boolean
+  hidden: boolean
+}
+
+export interface TraceSkill {
+  name: string
+  title?: string
+  type?: string
+  score?: number
+  sticky?: boolean
+}
+
+export interface TracePromptMessage {
+  role: string
+  content: string
+}
+
+export interface TraceSource {
+  index?: number
+  title?: string
+  url?: string | null
+  score?: number | null
+}
+
+export interface AnswerTrace {
+  schema_version: number
+  kind: string
+  trace_id: string
+  created_at: string
+  truncated?: boolean
+  truncated_fields?: string[]
+  redaction?: { applied?: boolean; fields?: string[] }
+  build?: Record<string, unknown>
+  tenant?: { id?: number | null; slug?: string }
+  session?: {
+    id?: string
+    channel?: string
+    message_id?: number
+    created_at?: string
+  }
+  request?: { question?: string; stream?: boolean }
+  routing?: {
+    branch?: string
+    continuation?: boolean
+    search_query?: string
+    skills?: TraceSkill[]
+    skill_effects?: {
+      search_query_changed?: boolean
+      boost_sources?: string[]
+      system_prompt_changed?: boolean
+      suggestions?: string[]
+    }
+    rewrite?: {
+      used?: boolean
+      reason?: string
+      system?: string | null
+      user?: string | null
+      response?: string | null
+      fallback?: boolean
+      latency_ms?: number | null
+    }
+    workflow?: { mode?: string; action?: string | null; answer_suffix?: string } | null
+  }
+  retrieval?: {
+    query?: string
+    top_k?: number
+    fetch_k?: number
+    max_distance?: string | number | null
+    boost_sources?: string[]
+    exact_lookup?: boolean
+    found?: number
+    chunks?: TraceChunk[]
+    dropped?: { by_distance?: number; by_diversity?: number; duplicates?: number }
+  }
+  prompt?: {
+    mode?: string
+    version_id?: string | null
+    version_created_at?: string | null
+    system?: string
+    messages?: TracePromptMessage[]
+    history_messages?: number
+    memory_block?: boolean
+    care_card?: boolean
+    style_suffix_applied?: boolean
+    exact_lookup_block?: boolean
+    show_sources?: boolean
+  }
+  model?: {
+    provider?: string
+    name?: string
+    temperature?: number
+    max_tokens?: number
+    timeout_seconds?: number
+  }
+  result?: {
+    status?: string
+    llm_called?: boolean
+    answer?: string
+    raw_answer?: string
+    reason?: string | null
+    sources?: TraceSource[]
+    citations?: { raw?: number[]; valid?: number[]; removed?: number[]; hidden?: number[] }
+    tokens_in?: number | null
+    tokens_out?: number | null
+    latency_ms?: number | null
+    first_token_ms?: number | null
+    error?: string | null
+    attempts?: number
+    disconnected?: boolean
+  }
+}
+
+export interface AnswerTraceResponse {
+  message: {
+    id: number
+    session_id: string
+    role: string
+    created_at: string
+    channel: string
+  }
+  trace: AnswerTrace
+  cache: { path: string; sha256: string; bytes: number }
+}

@@ -21,6 +21,7 @@ from packages.knowledge.chroma_store import ChromaVectorStore, replace_collectio
 from packages.knowledge.embeddings_factory import create_embeddings
 from packages.knowledge.factory import create_vector_store
 from packages.knowledge.sources import SourceCatalog, get_source_catalog
+from packages.rag.index_state import record_index_state
 from packages.rag.llm_factory import create_llm
 from packages.rag.pipeline import RAGPipeline
 from packages.integrations.mailtrap import MailtrapMailer
@@ -298,6 +299,7 @@ def _build_ingest_runner(knowledge_dir: Path, collection_name: str, *, on_succes
             store_chunks=store_chunks,
             replace_collection=lambda staging, target: replace_collection(_chroma_dir(), staging, target),
             on_success=on_success,
+            record_index_state=lambda prepared: record_index_state(collection_name, prepared),
         ),
         collection_name=collection_name,
     )
@@ -359,7 +361,6 @@ def get_care_service() -> CareService:
         profile_updater = None
         if settings.care_profile_updater_enabled:
             from packages.care.profile import ProfileUpdater
-            from packages.rag.llm_factory import create_llm
 
             profile_updater = ProfileUpdater(
                 care=get_care_store(),

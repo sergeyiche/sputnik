@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spootnik.local/schemas/answer_trace.json",
+  "title": "Answer trace",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "kind",
+    "trace_id",
+    "created_at",
+    "tenant",
+    "session",
+    "request",
+    "result"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "kind": {"const": "answer_trace"},
+    "trace_id": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "minLength": 1},
+    "truncated": {"type": "boolean"},
+    "truncated_fields": {"type": "array", "items": {"type": "string"}},
+    "redaction": {
+      "type": "object",
+      "properties": {
+        "applied": {"type": "boolean"},
+        "fields": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "build": {"type": "object"},
+    "tenant": {
+      "type": "object",
+      "required": ["slug"],
+      "properties": {
+        "id": {"type": ["integer", "null"]},
+        "slug": {"type": "string", "minLength": 1}
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["id", "message_id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "message_id": {"type": "integer", "minimum": 1},
+        "channel": {"type": "string"},
+        "created_at": {"type": "string"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": ["question", "stream"],
+      "properties": {
+        "question": {"type": "string"},
+        "stream": {"type": "boolean"}
+      }
+    },
+    "routing": {
+      "type": "object",
+      "properties": {
+        "branch": {"type": "string"},
+        "search_query": {"type": "string"},
+        "skills": {"type": "array"},
+        "rewrite": {"type": "object"}
+      }
+    },
+    "retrieval": {
+      "type": "object",
+      "properties": {
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source", "content"],
+            "properties": {
+              "source": {"type": "string"},
+              "chunk_index": {"type": ["integer", "null"]},
+              "score": {"type": ["number", "null"]},
+              "content": {"type": "string"},
+              "in_context": {"type": "boolean"},
+              "cited": {"type": "boolean"},
+              "hidden": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["role", "content"],
+            "properties": {
+              "role": {"type": "string"},
+              "content": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "model": {"type": "object"},
+    "result": {
+      "type": "object",
+      "required": ["status", "answer"],
+      "properties": {
+        "status": {"enum": ["ok", "direct", "fallback", "error"]},
+        "answer": {"type": "string"},
+        "llm_called": {"type": "boolean"},
+        "sources": {"type": "array"}
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "answer_trace_audit": {
+      "type": "object",
+      "required": ["schema_version", "kind", "message_id", "verdict"],
+      "properties": {
+        "schema_version": {"type": "integer"},
+        "kind": {"const": "answer_trace_audit"},
+        "message_id": {"type": "integer"},
+        "verdict": {"enum": ["pass", "fail", "needs_human"]},
+        "checks": {"type": "array"},
+        "issues": {"type": "array"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

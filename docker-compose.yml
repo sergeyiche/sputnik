@@ -20,6 +20,7 @@ services:
       SYSTEM_PROMPT_PATH: /app/config/default_system_prompt.md
       PROMPT_VERSIONS_DIR: /app/data/prompts
       PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-spootnik.ru}
+      APP_COMMIT: ${APP_COMMIT:-unknown}
       PLATFORM_DB_PATH: /app/data/platform/platform.db
       DATA_ROOT: /app/data
       STARTER_QUESTIONS_PATH: /app/config/starter_questions.json
@@ -49,6 +50,8 @@ services:
       - ./data/prompts:/app/data/prompts
       - ./data/platform:/app/data/platform
       - ./data/tenants:/app/data/tenants
+      # Трейсы CMP-7: JSON-файлы (источник истины), можно вынести на volume
+      - ./data/trace_cache:/app/data/trace_cache
       # Кеш моделей embeddings
       - hf_cache:/app/.cache
     healthcheck:

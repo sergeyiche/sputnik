@@ -21,6 +21,12 @@ def _has_gigachat_key() -> bool:
     )
 
 
+@pytest.fixture(autouse=True)
+def _trace_cache_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never let tests write trace files into the repository data directory."""
+    monkeypatch.setenv("ANSWER_TRACE_CACHE_DIR", str(tmp_path / "trace-cache"))
+
+
 @pytest.fixture(scope="session")
 def client() -> TestClient:
     from apps.api.app.main import app

@@ -47,6 +47,7 @@ class IngestDependencies:
     store_chunks: Callable[[VectorStore, PreparedChunks, ProgressCallback], None]
     replace_collection: Callable[[str, str], None]
     on_success: Callable[[], None]
+    record_index_state: Callable[[PreparedChunks], None] | None = None
 
 
 class IngestJobRunner:
@@ -100,6 +101,12 @@ class IngestJobRunner:
             self._update(phase="swapping")
             self._deps.replace_collection(self._staging, self._collection)
             self._deps.on_success()
+            if self._deps.record_index_state is not None:
+                try:
+                    self._deps.record_index_state(prepared)
+                except Exception:
+                    # Index metadata must not fail a successful import.
+                    logger.exception("Index state write failed for %s", self._collection)
 
             duration = round(time.monotonic() - started, 1)
             self._update(status="succeeded", phase=None, finished_at=datetime.now(UTC), duration_seconds=duration)

@@ -247,6 +247,64 @@ def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
     assert adapter.target == thread.external_id
 
 
+def test_max_question_writes_json_trace(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+    from packages.rag import trace_cache
+    from packages.rag.pipeline import RAGResponse
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Prompt:
+        def active_text(self):
+            return "Ты — Спутник."
+
+        def active_meta(self):
+            return {"mode": "default", "version_id": None, "created_at": None}
+
+    class _Rag:
+        def query(self, question, history=None, **kwargs):
+            return RAGResponse(answer="Ответ RAG для MAX.", sources=[], chunks_used=1)
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", lambda: _Rag())
+    monkeypatch.setattr(care_module, "get_system_prompt_store", lambda: _Prompt())
+
+    class _Adapter:
+        def send_text(self, external_id, text, **kwargs):
+            from uuid import uuid4
+
+            from packages.messaging.base import SendResult
+
+            return SendResult.sent(f"mid-trace-{uuid4().hex}")
+
+    monkeypatch.setattr(care_module, "_max_adapter", lambda: _Adapter())
+    started = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={
+            "token": care.create_link_token(
+                tenant_id=tenant.id,
+                profile_id=care.create_profile(tenant.id, name="Анна").id,
+                channel="max",
+                session_id="sess-care-trace-1",
+            ),
+            "chat_id": "chat-trace-1",
+            "user_id": "user-trace-1",
+        },
+    )
+    assert started.status_code == 200, started.text
+    thread = care.thread_by_external_any(channel="max", external_id="user-trace-1")
+    assert thread is not None
+    answer_id = care_module._answer_max(thread, "Что помогает при треморе?", dialogue, care)
+    assert answer_id is not None
+    trace = trace_cache.get(tenant.slug, thread.dialogue_session_id, answer_id)
+    assert trace is not None
+    assert trace["kind"] == "answer_trace"
+    assert trace["session"]["channel"] == "max"
+    assert trace["result"]["status"] == "ok"
+    assert "Ответ RAG" in trace["result"]["answer"]
+    assert trace_cache.verify(answer_id)["ok"] is True
+
+
 def test_vk_confirmation_and_secret(care_client, monkeypatch) -> None:
     client, *_ = care_client
     confirmation = client.post("/v1/care/webhooks/vk", json={"type": "confirmation"})

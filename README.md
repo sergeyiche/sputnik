@@ -146,6 +146,9 @@ export PYTHONPATH="$(pwd)"
 | [`docs/widget.md`](docs/widget.md) | Сборка и встраивание виджета |
 | [`docs/api-testing.md`](docs/api-testing.md) | curl / pytest, авторизация GigaChat |
 | [`docs/admin.md`](docs/admin.md) | Админка базы знаний: настройка, API, безопасность |
+| [`docs/cmp7-answer-trace.md`](docs/cmp7-answer-trace.md) | CMP-7: JSON-трассировка ответов, админка и агентский аудит |
+| [`docs/chunking.md`](docs/chunking.md) | Нормализация текста и sentence-aware чанкинг Базы Знаний |
+| [`docs/security-audit-plan-2026-12-09.md`](docs/security-audit-plan-2026-12-09.md) | Повторный аудит безопасности, план на два этапа и раздел 152-ФЗ |
 | [`docs/multitenancy.md`](docs/multitenancy.md) | Организации, поддомены, изоляция данных |
 | [`docs/care-architecture.md`](docs/care-architecture.md) | «Забота»: L1/L2, карточка, планировщик, MAX Bot API, SMS, mock |
 | [`docs/care-user-accounts.md`](docs/care-user-accounts.md) | Архив: почему отказались от Telegram и пользовательских аккаунтов MAX |

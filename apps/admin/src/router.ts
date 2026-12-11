@@ -17,6 +17,7 @@ export type AdminTab = (typeof ADMIN_TABS)[number]['id']
 export interface AdminRoute {
   tab: AdminTab
   sessionId: string | null
+  traceId: number | null
   skillName: string | null
   profileId: number | null
 }
@@ -24,6 +25,7 @@ export interface AdminRoute {
 export interface RouteTarget {
   tab: AdminTab
   sessionId?: string | null
+  traceId?: number | null
   skillName?: string | null
   profileId?: number | null
 }
@@ -62,12 +64,15 @@ function readRoute(): AdminRoute {
   const tab = isTab(segment) ? segment : DEFAULT_TAB
   const params = new URLSearchParams(window.location.search)
   let sessionId: string | null = null
+  let traceId: number | null = null
   let skillName: string | null = null
   let profileId: number | null = null
 
   if (tab === 'sessions') {
     const value = params.get('session')
     if (value) sessionId = value
+    const trace = Number(params.get('trace'))
+    if (Number.isInteger(trace) && trace > 0) traceId = trace
   }
   if (tab === 'skills') {
     const value = params.get('skill')
@@ -78,15 +83,19 @@ function readRoute(): AdminRoute {
     if (Number.isInteger(value) && value > 0) profileId = value
   }
 
-  return { tab, sessionId, skillName, profileId }
+  return { tab, sessionId, traceId, skillName, profileId }
 }
 
 function buildUrl(route: AdminRoute): string {
   const params = new URLSearchParams(window.location.search)
   params.delete('session')
+  params.delete('trace')
   params.delete('skill')
   if (route.tab === 'sessions' && route.sessionId) {
     params.set('session', route.sessionId)
+  }
+  if (route.tab === 'sessions' && route.traceId) {
+    params.set('trace', String(route.traceId))
   }
   if (route.tab === 'skills' && route.skillName) {
     params.set('skill', route.skillName)
@@ -103,6 +112,7 @@ function sameRoute(left: AdminRoute, right: AdminRoute): boolean {
   return (
     left.tab === right.tab &&
     left.sessionId === right.sessionId &&
+    left.traceId === right.traceId &&
     left.skillName === right.skillName &&
     left.profileId === right.profileId
   )
@@ -118,6 +128,7 @@ function syncFromLocation() {
   const next = readRoute()
   state.tab = next.tab
   state.sessionId = next.sessionId
+  state.traceId = next.traceId
   state.skillName = next.skillName
   state.profileId = next.profileId
 }
@@ -133,6 +144,7 @@ export function navigate(next: RouteTarget, options: { replace?: boolean } = {})
   const target: AdminRoute = {
     tab: next.tab,
     sessionId: next.tab === 'sessions' ? (next.sessionId ?? null) : null,
+    traceId: next.tab === 'sessions' ? (next.traceId ?? null) : null,
     skillName: next.tab === 'skills' ? (next.skillName ?? null) : null,
     profileId: next.tab === 'profiles' ? (next.profileId ?? null) : null,
   }
@@ -147,6 +159,7 @@ export function navigate(next: RouteTarget, options: { replace?: boolean } = {})
 
   state.tab = target.tab
   state.sessionId = target.sessionId
+  state.traceId = target.traceId
   state.skillName = target.skillName
   state.profileId = target.profileId
 }
