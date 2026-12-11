@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Фон «звёздное небо» лэндинга spootnik.online, 800×300.
+     Воспроизводит .hero-sky и звёзды из index.html: градиент ночь → фиолет → тёплое зарево,
+     звёзды трёх видов (белые, тёплые, четырёхлучевые) в верхних 62% высоты.
+     Низ прозрачный — как на сайте, где сквозь небо видна бумажная подложка #fff7f0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300" viewBox="0 0 800 300" role="img" aria-labelledby="sky-title sky-desc">
+  <title id="sky-title">Звёздное небо</title>
+  <desc id="sky-desc">Ночное небо с градиентом от тёмно-фиолетового к тёплому зареву и звёздами: круглыми, тёплыми и четырёхлучевыми.</desc>
+  <defs>
+    <linearGradient id="ssky-gradient" x1="0" y1="0" x2="0" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#17142b" stop-opacity="0.94"/>
+      <stop offset="0.16" stop-color="#211a38" stop-opacity="0.88"/>
+      <stop offset="0.32" stop-color="#372448" stop-opacity="0.76"/>
+      <stop offset="0.48" stop-color="#623450" stop-opacity="0.58"/>
+      <stop offset="0.63" stop-color="#984c4a" stop-opacity="0.38"/>
+      <stop offset="0.78" stop-color="#d0703a" stop-opacity="0.18"/>
+      <stop offset="0.92" stop-color="#f59444" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#ffc280" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="ssky-white">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#fff6eb" stop-opacity="0.85"/>
+      <stop offset="0.72" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ssky-warm">
+      <stop offset="0" stop-color="#ffd9a0" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#ffd9a0" stop-opacity="0.8"/>
+      <stop offset="0.72" stop-color="#ffd9a0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ssky-ray">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="0.4" stop-color="#fff0e0" stop-opacity="0.9"/>
+      <stop offset="0.72" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="300" fill="url(#ssky-gradient)"/>
+  <g>
+    <circle cx="545.42" cy="136.38" r="2.09" fill="url(#ssky-white)" opacity="0.71"/>
+    <circle cx="569.21" cy="78.78" r="0.84" fill="url(#ssky-white)" opacity="0.42"/>
+    <circle cx="204.2" cy="81.26" r="1.43" fill="url(#ssky-warm)" opacity="0.76"/>
+    <circle cx="485.63" cy="79.97" r="0.89" fill="url(#ssky-white)" opacity="0.53"/>
+    <circle cx="769.31" cy="73.76" r="2.6" fill="url(#ssky-white)" opacity="0.51"/>
+    <circle cx="704.5" cy="152.47" r="4" fill="url(#ssky-white)" opacity="0.76"/>
+    <path d="M0 -4.475536594957092 L0.54 -2.15 L4.475536594957092 0 L0.54 2.15 L0 4.475536594957092 L-0.54 2.15 L-4.475536594957092 0 L-0.54 -2.15 Z" transform="translate(504.9 52.44)" fill="url(#ssky-ray)" opacity="0.81"/>
+    <circle cx="251" cy="161.69" r="2.01" fill="url(#ssky-white)" opacity="0.66"/>
+    <path d="M0 -0.6066996456341435 L0.07 -0.29 L0.6066996456341435 0 L0.07 0.29 L0 0.6066996456341435 L-0.07 0.29 L-0.6066996456341435 0 L-0.07 -0.29 Z" transform="translate(21.21 120.56)" fill="url(#ssky-ray)" opacity="0.90"/>
+    <circle cx="203.52" cy="118.57" r="0.85" fill="url(#ssky-white)" opacity="0.51"/>
+    <path d="M0 -3.5089631606742646 L0.42 -1.68 L3.5089631606742646 0 L0.42 1.68 L0 3.5089631606742646 L-0.42 1.68 L-3.5089631606742646 0 L-0.42 -1.68 Z" transform="translate(382.29 80.28)" fill="url(#ssky-ray)" opacity="0.64"/>
+    <path d="M0 -3.402577569025697 L0.41 -1.63 L3.402577569025697 0 L0.41 1.63 L0 3.402577569025697 L-0.41 1.63 L-3.402577569025697 0 L-0.41 -1.63 Z" transform="translate(191.23 161.14)" fill="url(#ssky-ray)" opacity="0.64"/>
+    <path d="M0 -3.620003251832956 L0.43 -1.74 L3.620003251832956 0 L0.43 1.74 L0 3.620003251832956 L-0.43 1.74 L-3.620003251832956 0 L-0.43 -1.74 Z" transform="translate(117.38 12.23)" fill="url(#ssky-ray)" opacity="0.59"/>
+    <circle cx="279.14" cy="58.32" r="3.4" fill="url(#ssky-white)" opacity="0.42"/>
+    <path d="M0 -0.8766100196466422 L0.11 -0.42 L0.8766100196466422 0 L0.11 0.42 L0 0.8766100196466422 L-0.11 0.42 L-0.8766100196466422 0 L-0.11 -0.42 Z" transform="translate(698.23 48.06)" fill="url(#ssky-ray)" opacity="0.88"/>
+    <circle cx="746.4" cy="118.21" r="0.87" fill="url(#ssky-warm)" opacity="0.80"/>
+    <circle cx="58.08" cy="141.4" r="1.37" fill="url(#ssky-white)" opacity="0.38"/>
+    <path d="M0 -3.374449863801982 L0.4 -1.62 L3.374449863801982 0 L0.4 1.62 L0 3.374449863801982 L-0.4 1.62 L-3.374449863801982 0 L-0.4 -1.62 Z" transform="translate(159.39 95.55)" fill="url(#ssky-ray)" opacity="0.47"/>
+    <circle cx="5.6" cy="20" r="2.77" fill="url(#ssky-white)" opacity="0.43"/>
+    <circle cx="683.82" cy="102.52" r="4.26" fill="url(#ssky-white)" opacity="0.89"/>
+    <path d="M0 -3.8819981210178494 L0.47 -1.86 L3.8819981210178494 0 L0.47 1.86 L0 3.8819981210178494 L-0.47 1.86 L-3.8819981210178494 0 L-0.47 -1.86 Z" transform="translate(323.67 96.04)" fill="url(#ssky-ray)" opacity="0.73"/>
+    <circle cx="437.09" cy="103.49" r="4.46" fill="url(#ssky-white)" opacity="0.87"/>
+    <circle cx="28.14" cy="91.4" r="0.97" fill="url(#ssky-white)" opacity="0.43"/>
+    <path d="M0 -1.225480813531349 L0.15 -0.59 L1.225480813531349 0 L0.15 0.59 L0 1.225480813531349 L-0.15 0.59 L-1.225480813531349 0 L-0.15 -0.59 Z" transform="translate(440.02 169.2)" fill="url(#ssky-ray)" opacity="0.65"/>
+    <circle cx="738.6" cy="34.57" r="1.12" fill="url(#ssky-warm)" opacity="0.89"/>
+    <circle cx="520.03" cy="118.78" r="1.27" fill="url(#ssky-warm)" opacity="0.35"/>
+    <path d="M0 -0.9027354092948374 L0.11 -0.43 L0.9027354092948374 0 L0.11 0.43 L0 0.9027354092948374 L-0.11 0.43 L-0.9027354092948374 0 L-0.11 -0.43 Z" transform="translate(337.22 28.6)" fill="url(#ssky-ray)" opacity="0.44"/>
+    <path d="M0 -2.215000372912264 L0.27 -1.06 L2.215000372912264 0 L0.27 1.06 L0 2.215000372912264 L-0.27 1.06 L-2.215000372912264 0 L-0.27 -1.06 Z" transform="translate(262.32 25.7)" fill="url(#ssky-ray)" opacity="0.55"/>
+    <circle cx="582.59" cy="110.17" r="0.63" fill="url(#ssky-white)" opacity="0.75"/>
+    <path d="M0 -3.8642842388189584 L0.46 -1.85 L3.8642842388189584 0 L0.46 1.85 L0 3.8642842388189584 L-0.46 1.85 L-3.8642842388189584 0 L-0.46 -1.85 Z" transform="translate(240.67 146.79)" fill="url(#ssky-ray)" opacity="0.70"/>
+    <circle cx="473.25" cy="144.85" r="2.22" fill="url(#ssky-warm)" opacity="0.70"/>
+    <circle cx="294.7" cy="89.42" r="4.69" fill="url(#ssky-warm)" opacity="0.67"/>
+    <path d="M0 -3.6674278037475636 L0.44 -1.76 L3.6674278037475636 0 L0.44 1.76 L0 3.6674278037475636 L-0.44 1.76 L-3.6674278037475636 0 L-0.44 -1.76 Z" transform="translate(116.54 160.18)" fill="url(#ssky-ray)" opacity="0.79"/>
+    <circle cx="389.96" cy="55.95" r="4.74" fill="url(#ssky-white)" opacity="0.87"/>
+    <circle cx="156.35" cy="48.04" r="0.62" fill="url(#ssky-white)" opacity="0.74"/>
+    <path d="M0 -3.605219856716598 L0.43 -1.73 L3.605219856716598 0 L0.43 1.73 L0 3.605219856716598 L-0.43 1.73 L-3.605219856716598 0 L-0.43 -1.73 Z" transform="translate(110.52 121.18)" fill="url(#ssky-ray)" opacity="0.83"/>
+    <circle cx="484.56" cy="11.87" r="1.28" fill="url(#ssky-white)" opacity="0.36"/>
+    <circle cx="762.54" cy="172.77" r="1.02" fill="url(#ssky-warm)" opacity="0.50"/>
+    <circle cx="144.12" cy="5.95" r="1.28" fill="url(#ssky-white)" opacity="0.82"/>
+    <circle cx="627.34" cy="70.44" r="0.98" fill="url(#ssky-white)" opacity="0.69"/>
+    <circle cx="453.74" cy="136.18" r="2.2" fill="url(#ssky-white)" opacity="0.55"/>
+    <path d="M0 -1.8186238991239856 L0.22 -0.87 L1.8186238991239856 0 L0.22 0.87 L0 1.8186238991239856 L-0.22 0.87 L-1.8186238991239856 0 L-0.22 -0.87 Z" transform="translate(684.49 82.08)" fill="url(#ssky-ray)" opacity="0.60"/>
+    <path d="M0 -2.2835651236512735 L0.27 -1.1 L2.2835651236512735 0 L0.27 1.1 L0 2.2835651236512735 L-0.27 1.1 L-2.2835651236512735 0 L-0.27 -1.1 Z" transform="translate(431.74 74.83)" fill="url(#ssky-ray)" opacity="0.39"/>
+    <path d="M0 -4.233509692052485 L0.51 -2.03 L4.233509692052485 0 L0.51 2.03 L0 4.233509692052485 L-0.51 2.03 L-4.233509692052485 0 L-0.51 -2.03 Z" transform="translate(152.82 131.23)" fill="url(#ssky-ray)" opacity="0.77"/>
+    <path d="M0 -2.2005584257642345 L0.26 -1.06 L2.2005584257642345 0 L0.26 1.06 L0 2.2005584257642345 L-0.26 1.06 L-2.2005584257642345 0 L-0.26 -1.06 Z" transform="translate(622.45 126.34)" fill="url(#ssky-ray)" opacity="0.66"/>
+    <circle cx="121.72" cy="130.58" r="2.88" fill="url(#ssky-white)" opacity="0.73"/>
+    <path d="M0 -1.2407423468959604 L0.15 -0.6 L1.2407423468959604 0 L0.15 0.6 L0 1.2407423468959604 L-0.15 0.6 L-1.2407423468959604 0 L-0.15 -0.6 Z" transform="translate(553.07 17.82)" fill="url(#ssky-ray)" opacity="0.72"/>
+    <path d="M0 -2.914759127854879 L0.35 -1.4 L2.914759127854879 0 L0.35 1.4 L0 2.914759127854879 L-0.35 1.4 L-2.914759127854879 0 L-0.35 -1.4 Z" transform="translate(470.09 177.73)" fill="url(#ssky-ray)" opacity="0.43"/>
+    <circle cx="779.59" cy="12.01" r="3.22" fill="url(#ssky-white)" opacity="0.81"/>
+    <circle cx="70.18" cy="48.73" r="3.84" fill="url(#ssky-white)" opacity="0.54"/>
+    <path d="M0 -1.1867435075529902 L0.14 -0.57 L1.1867435075529902 0 L0.14 0.57 L0 1.1867435075529902 L-0.14 0.57 L-1.1867435075529902 0 L-0.14 -0.57 Z" transform="translate(221.38 58.49)" fill="url(#ssky-ray)" opacity="0.71"/>
+    <circle cx="172.62" cy="75.19" r="3.34" fill="url(#ssky-white)" opacity="0.42"/>
+    <circle cx="609.25" cy="164.32" r="1.77" fill="url(#ssky-warm)" opacity="0.63"/>
+    <path d="M0 -1.9578521400706594 L0.23 -0.94 L1.9578521400706594 0 L0.23 0.94 L0 1.9578521400706594 L-0.23 0.94 L-1.9578521400706594 0 L-0.23 -0.94 Z" transform="translate(641.13 48.79)" fill="url(#ssky-ray)" opacity="0.47"/>
+    <circle cx="436.01" cy="51.18" r="1.31" fill="url(#ssky-white)" opacity="0.82"/>
+    <path d="M0 -3.5664224621836786 L0.43 -1.71 L3.5664224621836786 0 L0.43 1.71 L0 3.5664224621836786 L-0.43 1.71 L-3.5664224621836786 0 L-0.43 -1.71 Z" transform="translate(386.19 113.41)" fill="url(#ssky-ray)" opacity="0.79"/>
+    <circle cx="349.86" cy="168.83" r="0.61" fill="url(#ssky-warm)" opacity="0.82"/>
+    <circle cx="560.83" cy="175.72" r="4.06" fill="url(#ssky-white)" opacity="0.78"/>
+    <path d="M0 -2.5669989347290203 L0.31 -1.23 L2.5669989347290203 0 L0.31 1.23 L0 2.5669989347290203 L-0.31 1.23 L-2.5669989347290203 0 L-0.31 -1.23 Z" transform="translate(52.85 174.27)" fill="url(#ssky-ray)" opacity="0.47"/>
+    <circle cx="325.89" cy="180" r="1.12" fill="url(#ssky-warm)" opacity="0.67"/>
+    <circle cx="447.59" cy="21.07" r="0.74" fill="url(#ssky-white)" opacity="0.54"/>
+    <circle cx="316.73" cy="12.4" r="1.32" fill="url(#ssky-white)" opacity="0.39"/>
+    <circle cx="674.23" cy="26.65" r="0.72" fill="url(#ssky-white)" opacity="0.46"/>
+    <circle cx="310.39" cy="135.3" r="2.93" fill="url(#ssky-white)" opacity="0.54"/>
+    <circle cx="582.81" cy="34.37" r="3.57" fill="url(#ssky-warm)" opacity="0.69"/>
+    <path d="M0 -4.195909838790999 L0.5 -2.01 L4.195909838790999 0 L0.5 2.01 L0 4.195909838790999 L-0.5 2.01 L-4.195909838790999 0 L-0.5 -2.01 Z" transform="translate(115.75 77.69)" fill="url(#ssky-ray)" opacity="0.56"/>
+    <circle cx="342.02" cy="149.31" r="4.59" fill="url(#ssky-white)" opacity="0.86"/>
+    <circle cx="46.58" cy="34.21" r="1.46" fill="url(#ssky-white)" opacity="0.53"/>
+    <circle cx="609.13" cy="98.86" r="0.6" fill="url(#ssky-white)" opacity="0.49"/>
+    <path d="M0 -2.837151497892727 L0.34 -1.36 L2.837151497892727 0 L0.34 1.36 L0 2.837151497892727 L-0.34 1.36 L-2.837151497892727 0 L-0.34 -1.36 Z" transform="translate(710.12 166.5)" fill="url(#ssky-ray)" opacity="0.50"/>
+  </g>
+</svg>
