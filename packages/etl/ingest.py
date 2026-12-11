@@ -10,12 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from langchain_community.document_loaders import DirectoryLoader, TextLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from packages.etl.convert import is_service_file
 from packages.knowledge.base import VectorStore, strip_conversion_header
 from packages.knowledge.embeddings_factory import create_embeddings
 from packages.knowledge.factory import create_vector_store
+from packages.etl.text_normalize import document_vocabulary, normalize_document_text, split_text_smart
+from packages.rag.index_state import record_index_state
 
 EMBED_BATCH_SIZE = 64
 
@@ -48,15 +49,18 @@ def _load_documents(source_dir: Path):
             docs.extend(loader.load())
         except Exception:
             continue
-    prepared: list = []
+    loaded: list = []
     for doc in docs:
         if is_service_file(Path(doc.metadata.get("source", ""))):
             continue
         doc.page_content = strip_conversion_header(doc.page_content)
         if not doc.page_content.strip():
             continue
-        prepared.append(doc)
-    return prepared
+        loaded.append(doc)
+    known_words = document_vocabulary([doc.page_content for doc in loaded])
+    for doc in loaded:
+        doc.page_content = normalize_document_text(doc.page_content, known_words)
+    return loaded
 
 
 def _chunk_id(source_name: str, index: int, content: str) -> str:
@@ -71,24 +75,23 @@ def prepare_chunks(source_dir: str | Path) -> PreparedChunks:
         raise FileNotFoundError(f"Knowledge directory not found: {source}")
 
     documents = _load_documents(source)
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=int(os.getenv("RAG_CHUNK_SIZE", "800")),
-        chunk_overlap=int(os.getenv("RAG_CHUNK_OVERLAP", "120")),
-        separators=["\n\n", "\n", ". ", " ", ""],
-    )
-    chunks = splitter.split_documents(documents)
+    chunk_size = int(os.getenv("RAG_CHUNK_SIZE", "800"))
+    chunk_overlap = int(os.getenv("RAG_CHUNK_OVERLAP", "120"))
 
     prepared = PreparedChunks(document_count=len(documents))
-    for index, chunk in enumerate(chunks):
-        source_name = chunk.metadata.get("source", "unknown")
-        prepared.texts.append(chunk.page_content)
-        prepared.metadatas.append({
-            "source": Path(source_name).name,
-            "path": source_name,
-            "format": Path(source_name).suffix.lstrip(".").lower() or "txt",
-            "chunk_index": index,
-        })
-        prepared.ids.append(_chunk_id(source_name, index, chunk.page_content))
+    for document in documents:
+        source_name = document.metadata.get("source", "unknown")
+        for index, chunk_text in enumerate(
+            split_text_smart(document.page_content, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        ):
+            prepared.texts.append(chunk_text)
+            prepared.metadatas.append({
+                "source": Path(source_name).name,
+                "path": source_name,
+                "format": Path(source_name).suffix.lstrip(".").lower() or "txt",
+                "chunk_index": index,
+            })
+            prepared.ids.append(_chunk_id(source_name, index, chunk_text))
 
     if len(prepared.ids) != len(set(prepared.ids)):
         raise ValueError("Internal error: duplicate chunk IDs generated")
@@ -126,6 +129,10 @@ def ingest(source_dir: str, recreate: bool = False) -> int:
         store = create_vector_store(embeddings)
 
     store_chunks(store, prepared)
+    try:
+        record_index_state(os.getenv("CHROMA_COLLECTION", "parkinson_kb"), prepared)
+    except Exception:
+        pass
     print(
         f"Ingested {len(prepared)} chunks from {prepared.document_count} documents. "
         f"Total in store: {store.count()}"
