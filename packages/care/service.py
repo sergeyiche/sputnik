@@ -52,6 +52,8 @@ class CareService:
         profile_updater=None,
         max_adapter=None,
         vk_adapter=None,
+        adapter_resolver=None,
+        links_resolver=None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self.care = care_store
@@ -61,7 +63,33 @@ class CareService:
         self._profile_updater = profile_updater
         self._max_adapter = max_adapter
         self._vk_adapter = vk_adapter
+        self._adapter_resolver = adapter_resolver
+        self._links_resolver = links_resolver
         self._now = now or (lambda: datetime.now(UTC))
+
+    def _adapter(self, tenant_id: int, channel: str):
+        if self._adapter_resolver is not None:
+            try:
+                return self._adapter_resolver(tenant_id, channel)
+            except Exception:  # noqa: BLE001 - fail closed, never borrow another bot
+                logger.exception("adapter resolver failed for tenant %s", tenant_id)
+                return None
+        return self._max_adapter if channel == "max" else self._vk_adapter
+
+    def _links(self, tenant_id: int) -> tuple[str, str]:
+        if self._links_resolver is not None:
+            try:
+                return self._links_resolver(tenant_id)
+            except Exception:  # noqa: BLE001
+                logger.exception("link resolver failed for tenant %s", tenant_id)
+                return "", ""
+        return _public_bot_links()
+
+    def _max_link(self, tenant_id: int, token: str) -> str:
+        max_link, _ = self._links(tenant_id)
+        if max_link:
+            return f"{max_link}?start={token}"
+        return f"https://max.ru/{self._bot_username()}?start={token}"
 
     # -- public hooks -----------------------------------------------------
 
@@ -407,7 +435,7 @@ class CareService:
         if not self.care.is_present(task.session_id, ttl_seconds=60):
             self.care.wait_for_presence(task.id)
             return
-        max_link, vk_link = _public_bot_links()
+        max_link, vk_link = self._links(task.tenant_id)
         text = _contact_ask_text(profile.name, max_link=max_link, vk_link=vk_link)
         if settings.shadow_mode:
             self.care.record_message(
@@ -478,16 +506,18 @@ class CareService:
         if thread is None or not max_contact.external_id:
             # No chat_id yet: leave the bound invite to the widget/email branch.
             if max_contact.status == "unverified":
+                account = self.care.account_for_tenant(task.tenant_id, "max")
                 token = self.care.create_link_token(
                     tenant_id=task.tenant_id,
                     profile_id=profile.id,
                     channel="max",
                     session_id=task.session_id,
+                    account_id=account.id if account else 0,
                 )
                 intro = settings.intro_text
                 text = (
                     f"{intro}. Чтобы продолжить в MAX, нажмите на ссылку: "
-                    f"https://max.ru/{self._bot_username()}?start={token} "
+                    f"{self._max_link(task.tenant_id, token)} "
                     "Ссылка действует час."
                 )
                 if settings.shadow_mode:
@@ -523,8 +553,10 @@ class CareService:
             return
         if not self.care.has_consent(profile.id, tenant_id=task.tenant_id, scope="care_messaging", channel="max"):
             return
-        if self._max_adapter is None:
+        adapter = self._adapter(task.tenant_id, "max")
+        if adapter is None:
             return
+        max_account = self.care.account_for_tenant(task.tenant_id, "max")
         last = self.dialogue.last_user_message(task.session_id, tenant_id=task.tenant_id)
         topic = " ".join((last.content if last else "").split())[:140]
         name = f", {profile.name}" if profile.name else ""
@@ -552,7 +584,7 @@ class CareService:
             text=text,
             channel="max",
         )
-        send = self._max_adapter.send_text(max_contact.external_id, text)
+        send = adapter.send_text(max_contact.external_id, text)
         self.care.record_message(
             tenant_id=task.tenant_id,
             profile_id=profile.id,
@@ -566,6 +598,7 @@ class CareService:
             dialogue_message_id=message_id,
             external_message_id=send.external_message_id,
             error=send.error,
+            account_id=max_account.id if max_account else 0,
         )
         self.care.event(
             tenant_id=task.tenant_id,
@@ -585,15 +618,17 @@ class CareService:
             )
         if thread is None or not contact.external_id:
             if contact.status == "unverified":
+                account = self.care.account_for_tenant(task.tenant_id, "vk")
                 token = self.care.create_link_token(
                     tenant_id=task.tenant_id,
                     profile_id=profile.id,
                     channel="vk",
                     session_id=task.session_id,
+                    account_id=account.id if account else 0,
                 )
                 text = (
                     f"{settings.intro_text}. Чтобы продолжить во ВКонтакте, напишите боту: "
-                    f"{self._vk_link(token)} "
+                    f"{self._vk_link(task.tenant_id, token)} "
                     "Ссылка действует час."
                 )
                 if settings.shadow_mode:
@@ -629,8 +664,10 @@ class CareService:
             return
         if not self.care.has_consent(profile.id, tenant_id=task.tenant_id, scope="care_messaging", channel="vk"):
             return
-        if self._vk_adapter is None:
+        adapter = self._adapter(task.tenant_id, "vk")
+        if adapter is None:
             return
+        vk_account = self.care.account_for_tenant(task.tenant_id, "vk")
         last = self.dialogue.last_user_message(task.session_id, tenant_id=task.tenant_id)
         topic = " ".join((last.content if last else "").split())[:140]
         name = f", {profile.name}" if profile.name else ""
@@ -658,7 +695,7 @@ class CareService:
             text=text,
             channel="vk",
         )
-        send = self._vk_adapter.send_text(contact.external_chat_id or contact.external_id, text)
+        send = adapter.send_text(contact.external_chat_id or contact.external_id, text)
         self.care.record_message(
             tenant_id=task.tenant_id,
             profile_id=profile.id,
@@ -672,6 +709,7 @@ class CareService:
             dialogue_message_id=message_id,
             external_message_id=send.external_message_id,
             error=send.error,
+            account_id=vk_account.id if vk_account else 0,
         )
         if send.status in {"privacy_restricted", "blocked"}:
             self.care.event(
@@ -682,9 +720,13 @@ class CareService:
                 payload={"error": send.error},
             )
 
-    def _vk_link(self, token: str) -> str:
+    def _vk_link(self, tenant_id: int, token: str) -> str:
         import os
 
+        _, vk_link = self._links(tenant_id)
+        if vk_link:
+            separator = "&" if "?" in vk_link else "?"
+            return f"{vk_link}{separator}ref={token}&ref_source=care"
         name = os.getenv("VK_COMMUNITY_NAME", "").strip()
         if name:
             return f"https://vk.me/{name}?ref={token}&ref_source=care"

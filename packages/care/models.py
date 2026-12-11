@@ -134,6 +134,7 @@ class CareMessage:
     text: str
     error: str
     created_at: str
+    account_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,40 @@ class CareThread:
     processing_until: str
     last_inbound_at: str
     last_outbound_at: str
+    created_at: str
+    updated_at: str
+    account_id: int = 0
+
+
+@dataclass(frozen=True)
+class ChannelAccount:
+    """Transport-level channel: a MAX bot, a VK community or a mailbox."""
+
+    id: int
+    key: str
+    provider: str
+    tenant_id: int
+    owner: str
+    status: str
+    mode: str
+    display_name: str
+    credentials_ref: str
+    config: dict
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class TenantChannel:
+    """Activation and presentation of one channel account for its tenant."""
+
+    id: int
+    tenant_id: int
+    account_id: int
+    channel: str
+    address: str
+    enabled: bool
+    presentation: dict
     created_at: str
     updated_at: str
 

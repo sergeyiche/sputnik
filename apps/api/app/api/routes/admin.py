@@ -1062,8 +1062,12 @@ def care_mock_start(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     tenant_id = _care_tenant_id()
     from apps.api.app.api.routes.care import _bind_started
+    from apps.api.app.channels import max_bot_username
     from uuid import uuid4
 
+    account = care.account_for_tenant(tenant_id, "max")
+    if account is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Канал MAX не настроен для организации")
     profile = care.create_profile(tenant_id, name="Тестовый пользователь", role="patient")
     session_id = f"mock-{tenant_id}-{uuid4().hex[:12]}"
     dialogue.record_user_message(
@@ -1079,10 +1083,18 @@ def care_mock_start(
         profile_id=profile.id,
         channel="max",
         session_id=session_id,
+        account_id=account.id,
     )
     chat_id = f"mock-{tenant_id}-{uuid4().hex[:8]}"
-    bound = _bind_started(token=token, user_id=chat_id, chat_id=chat_id, dialogue=dialogue, care=care)
-    username = settings.max_bot_username or "mock_bot"
+    bound = _bind_started(
+        token=token,
+        user_id=chat_id,
+        chat_id=chat_id,
+        dialogue=dialogue,
+        care=care,
+        account=account,
+    )
+    username = max_bot_username(account) or settings.max_bot_username or "mock_bot"
     return {
         **bound,
         "chat_id": chat_id,

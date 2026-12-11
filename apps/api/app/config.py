@@ -46,7 +46,6 @@ class Settings(BaseSettings):
     care_profile_updater_enabled: bool = False
     care_tick_seconds: int = 15
     care_worker_concurrency: int = 1
-    care_default_tenant_slug: str = ""
     max_mode: str = "mock"  # mock|webhook|polling|off
     max_bot_token: str = ""
     max_chat_bot: str = ""

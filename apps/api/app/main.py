@@ -20,23 +20,19 @@ from apps.api.app.host_middleware import PlatformHostMiddleware
 async def lifespan(_app: FastAPI):
     worker_task = None
     stop = None
-    max_task = None
+    max_tasks: list[asyncio.Task] = []
     max_stop = None
-    if settings.care_enabled and settings.max_mode == "polling" and settings.max_token:
+    if settings.care_enabled and settings.max_mode == "polling":
+        from apps.api.app.deps import get_care_store
         from packages.care.max_polling import run_max_polling
-        from packages.messaging.max.adapter import MaxBotAdapter
 
         max_stop = asyncio.Event()
-        max_task = asyncio.create_task(
-            run_max_polling(
-                MaxBotAdapter(
-                    token=settings.max_token,
-                    api_base=settings.max_api_base,
-                    ca_bundle=settings.max_ca_bundle_file,
-                ),
-                stop=max_stop,
+        for account in get_care_store().list_accounts(provider="max", active_only=True):
+            if account.mode != "live":
+                continue
+            max_tasks.append(
+                asyncio.create_task(run_max_polling(account, stop=max_stop))
             )
-        )
     if settings.care_enabled and settings.care_worker_enabled:
         from apps.api.app.deps import get_care_service
         from packages.care.worker import start_worker
@@ -54,8 +50,8 @@ async def lifespan(_app: FastAPI):
             max_stop.set()
         if worker_task is not None:
             await worker_task
-        if max_task is not None:
-            await max_task
+        for task in max_tasks:
+            await task
 
 
 app = FastAPI(

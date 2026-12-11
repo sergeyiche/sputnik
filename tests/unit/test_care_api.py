@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -27,7 +28,6 @@ def care_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "vk_mode", "mock")
     monkeypatch.setattr(settings, "vk_callback_secret", "vk-secret")
     monkeypatch.setattr(settings, "vk_callback_confirmation", "vk-confirm")
-    monkeypatch.setattr(settings, "care_default_tenant_slug", "acme")
     deps.reset_platform_store()
     platform = PlatformStore(tmp_path / "platform.db")
     tenant = platform.register(slug="acme", name="Acme", email="info@acme.org", password="secret123")
@@ -36,6 +36,56 @@ def care_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     dialogue = DialogueStore(tmp_path / "platform.db")
     care = CareStore(tmp_path / "platform.db")
     care.update_settings(tenant.id, enabled=True, shadow_mode=False)
+    max_secret = tmp_path / "max-acme.json"
+    max_secret.write_text(
+        json.dumps({"token": "", "webhook_secret": "ignored-in-mock", "bot_username": "acme_bot"}),
+        encoding="utf-8",
+    )
+    max_account = care.create_account(
+        key="max-acme",
+        provider="max",
+        tenant_id=tenant.id,
+        status="active",
+        mode="mock",
+        credentials_ref=str(max_secret),
+        config={"bot_username": "acme_bot"},
+    )
+    care.create_tenant_channel(
+        tenant_id=tenant.id,
+        account_id=max_account.id,
+        channel="max",
+        address="@acme_bot",
+        enabled=True,
+    )
+    vk_secret = tmp_path / "vk-acme.json"
+    vk_secret.write_text(
+        json.dumps(
+            {
+                "token": "vk-token",
+                "callback_secret": "vk-secret",
+                "callback_confirmation": "vk-confirm",
+                "group_id": "mock",
+                "community_name": "acme",
+            }
+        ),
+        encoding="utf-8",
+    )
+    vk_account = care.create_account(
+        key="vk-acme",
+        provider="vk",
+        tenant_id=tenant.id,
+        status="active",
+        mode="mock",
+        credentials_ref=str(vk_secret),
+        config={"group_id": "mock", "community_name": "acme"},
+    )
+    care.create_tenant_channel(
+        tenant_id=tenant.id,
+        account_id=vk_account.id,
+        channel="vk",
+        address="@acme",
+        enabled=True,
+    )
     try:
         yield TestClient(app), platform, tenant, dialogue, care
     finally:
@@ -165,9 +215,8 @@ def test_poll_returns_proactive_nudge_with_kind(care_client) -> None:
     assert data["messages"][0]["delivery_status"] == "sent"
 
 
-def test_direct_bot_start_without_payload_uses_default_tenant(care_client, monkeypatch) -> None:
+def test_direct_bot_start_uses_account_tenant(care_client) -> None:
     client, _, tenant, dialogue, care = care_client
-    monkeypatch.setattr(settings, "care_default_tenant_slug", "acme")
     response = client.post(
         "/v1/care/webhooks/max",
         headers={**_headers(), "X-Max-Bot-Api-Secret": "ignored-in-mock"},
@@ -183,6 +232,11 @@ def test_direct_bot_start_without_payload_uses_default_tenant(care_client, monke
     assert loaded is not None
     assert loaded.messages and loaded.messages[-1].channel == "max"
     assert care.profile_for_session(session_id, tenant_id=tenant.id) is not None
+    account = care.account_for_tenant(tenant.id, "max")
+    thread = care.thread_by_external(
+        tenant_id=tenant.id, channel="max", external_id="20", account_id=account.id
+    )
+    assert thread is not None
 
 
 def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
@@ -216,7 +270,7 @@ def test_max_question_gets_rag_answer(care_client, monkeypatch) -> None:
             return SendResult.sent(f"mid-test-{self.count}")
 
     adapter = _Adapter()
-    monkeypatch.setattr(care_module, "_max_adapter", lambda: adapter)
+    monkeypatch.setattr(care_module, "max_adapter_for", lambda account: adapter)
 
     started = client.post(
         "/v1/care/mock/bot_started",
@@ -276,7 +330,7 @@ def test_max_question_writes_json_trace(care_client, monkeypatch) -> None:
 
             return SendResult.sent(f"mid-trace-{uuid4().hex}")
 
-    monkeypatch.setattr(care_module, "_max_adapter", lambda: _Adapter())
+    monkeypatch.setattr(care_module, "max_adapter_for", lambda account: _Adapter())
     started = client.post(
         "/v1/care/mock/bot_started",
         headers=_headers(),
@@ -305,17 +359,24 @@ def test_max_question_writes_json_trace(care_client, monkeypatch) -> None:
     assert trace_cache.verify(answer_id)["ok"] is True
 
 
-def test_vk_confirmation_and_secret(care_client, monkeypatch) -> None:
-    client, *_ = care_client
+def test_vk_confirmation_and_secret(care_client) -> None:
+    client, _, tenant, _, care = care_client
     confirmation = client.post("/v1/care/webhooks/vk", json={"type": "confirmation"})
     assert confirmation.status_code == 200
     assert confirmation.text == "vk-confirm"
 
-    monkeypatch.setattr(settings, "vk_mode", "callback")
-    monkeypatch.setattr(settings, "vk_community_token", "token")
-    bad = client.post("/v1/care/webhooks/vk", json={"type": "unsupported", "secret": "bad"})
+    account = care.get_account_by_key("vk-acme")
+    assert account is not None
+    care.update_account(account.id, mode="live")
+    bad = client.post(
+        "/v1/care/webhooks/vk",
+        json={"type": "unsupported", "secret": "bad"},
+    )
     assert bad.status_code == 403
-    good = client.post("/v1/care/webhooks/vk", json={"type": "unsupported", "secret": "vk-secret"})
+    good = client.post(
+        "/v1/care/webhooks/vk",
+        json={"type": "unsupported", "secret": "vk-secret"},
+    )
     assert good.status_code == 200 and good.text == "ok"
 
 

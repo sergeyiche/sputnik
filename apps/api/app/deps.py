@@ -390,6 +390,18 @@ def get_care_service() -> CareService:
                 api_version=settings.vk_api_version,
             )
         )
+        from apps.api.app.channels import tenant_links
+        from apps.api.app.channels import max_adapter_for, vk_adapter_for
+
+        def _adapter_resolver(tenant_id: int, channel: str):
+            account = get_care_store().account_for_tenant(tenant_id, channel)
+            if account is None:
+                return None
+            return max_adapter_for(account) if channel == "max" else vk_adapter_for(account)
+
+        def _links_resolver(tenant_id: int):
+            return tenant_links(get_care_store(), tenant_id)
+
         _care_service = CareService(
             care_store=get_care_store(),
             dialogue=get_dialogue_store(),
@@ -397,6 +409,8 @@ def get_care_service() -> CareService:
             profile_updater=profile_updater,
             max_adapter=max_adapter,
             vk_adapter=vk_adapter,
+            adapter_resolver=_adapter_resolver,
+            links_resolver=_links_resolver,
         )
     return _care_service
 

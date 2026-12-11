@@ -1,7 +1,8 @@
 """Development-only MAX long polling.
 
 Production uses the webhook (``MAX_MODE=webhook``); MAX recommends long polling
-only for development and testing.
+only for development and testing.  Polling is per channel account: a MAX bot
+token belongs to exactly one tenant.
 """
 
 from __future__ import annotations
@@ -9,22 +10,29 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from apps.api.app.api.routes.care import _answer_max, _bind_started, _start_without_token
+from apps.api.app.channels import max_adapter_for
+from apps.api.app.api.routes.care import (
+    _answer_max,
+    _bind_started,
+    _start_max_for_account,
+    _thread_for,
+)
 from apps.api.app.deps import get_care_store, get_dialogue_store
-from packages.messaging.max.adapter import MaxBotAdapter
+from packages.care.models import ChannelAccount
 
 logger = logging.getLogger(__name__)
 
 
 async def run_max_polling(
-    adapter: MaxBotAdapter,
+    account: ChannelAccount,
     *,
     stop: asyncio.Event | None = None,
     timeout: int = 30,
 ) -> None:
     stop = stop or asyncio.Event()
     marker: int | None = None
-    logger.info("MAX long polling started")
+    adapter = max_adapter_for(account)
+    logger.info("MAX long polling started for %s", account.key)
     while not stop.is_set():
         try:
             payload = await asyncio.to_thread(
@@ -35,22 +43,22 @@ async def run_max_polling(
             updates = payload.get("updates") or []
             for update in updates:
                 if isinstance(update, dict):
-                    await asyncio.to_thread(_handle_update, adapter, update, None)
+                    await asyncio.to_thread(_handle_update, account, adapter, update)
             next_marker = payload.get("marker")
             if isinstance(next_marker, int):
                 marker = next_marker
         except Exception as exc:  # noqa: BLE001 - keep the loop alive
-            logger.warning("MAX polling error: %s", exc)
+            logger.warning("MAX polling error for %s: %s", account.key, exc)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=3)
             except asyncio.TimeoutError:
                 pass
         except asyncio.CancelledError:
             break
-    logger.info("MAX long polling stopped")
+    logger.info("MAX long polling stopped for %s", account.key)
 
 
-def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
+def _handle_update(account: ChannelAccount, adapter, update: dict) -> None:
     parsed = adapter.parse_update(update)
     if parsed is None:
         return
@@ -65,10 +73,12 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
                     chat_id=parsed.external_chat_id,
                     dialogue=dialogue,
                     care=care,
+                    account=account,
                     user_name=parsed.user_name,
                 )
             else:
-                _start_without_token(
+                _start_max_for_account(
+                    account=account,
                     user_id=parsed.external_id,
                     chat_id=parsed.external_chat_id,
                     dialogue=dialogue,
@@ -79,7 +89,7 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
             logger.warning("MAX polling binding failed: %s", exc)
         return
     if parsed.kind == "message":
-        thread = care.thread_by_external_any(channel="max", external_id=parsed.external_id)
+        thread = _thread_for(account, care, "max", parsed.external_id)
         if thread is None:
             return
         care.ensure_profile_name(thread.profile_id, tenant_id=thread.tenant_id, name=parsed.user_name)
@@ -103,12 +113,13 @@ def _handle_update(adapter: MaxBotAdapter, update: dict, _unused) -> None:
                 status="received",
                 dialogue_message_id=message_id,
                 external_message_id=parsed.external_message_id,
+                account_id=account.id,
             )
         except Exception:
             logger.info("duplicate MAX inbound %s", parsed.external_message_id)
-        _answer_max(thread, parsed.text, dialogue, care)
+        _answer_max(thread, parsed.text, dialogue, care, account)
         return
     if parsed.kind == "stopped":
-        thread = care.thread_by_external_any(channel="max", external_id=parsed.external_id)
+        thread = _thread_for(account, care, "max", parsed.external_id)
         if thread is not None:
             care.set_thread_status(thread.id, status="blocked")

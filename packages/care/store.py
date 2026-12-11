@@ -25,6 +25,8 @@ from packages.care.models import (
     CareSettings,
     CareTask,
     CareThread,
+    ChannelAccount,
+    TenantChannel,
     now_iso,
 )
 
@@ -50,6 +52,8 @@ class CareStore:
             conn.execute("DELETE FROM care_profiles WHERE tenant_id = ?", (tenant_id,))
             conn.execute("DELETE FROM care_presence WHERE tenant_id = ?", (tenant_id,))
             conn.execute("DELETE FROM care_settings WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM tenant_channels WHERE tenant_id = ?", (tenant_id,))
+            conn.execute("DELETE FROM channel_accounts WHERE tenant_id = ?", (tenant_id,))
 
     # -- settings ---------------------------------------------------------
 
@@ -173,6 +177,240 @@ class CareStore:
                 ),
             )
         return self.settings_for(tenant_id)
+
+    # -- channel registry -------------------------------------------------
+
+    def create_account(
+        self,
+        *,
+        key: str,
+        provider: str,
+        tenant_id: int,
+        owner: str = "platform",
+        status: str = "draft",
+        mode: str = "mock",
+        display_name: str = "",
+        credentials_ref: str = "",
+        config: dict[str, Any] | None = None,
+    ) -> ChannelAccount:
+        now = now_iso()
+        payload = json.dumps(config or {}, ensure_ascii=False)
+        with self._lock, self._session() as conn:
+            conn.execute(
+                """
+                INSERT INTO channel_accounts (
+                    key, provider, tenant_id, owner, status, mode,
+                    display_name, credentials_ref, config_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    provider = excluded.provider,
+                    tenant_id = excluded.tenant_id,
+                    owner = excluded.owner,
+                    status = excluded.status,
+                    mode = excluded.mode,
+                    display_name = excluded.display_name,
+                    credentials_ref = excluded.credentials_ref,
+                    config_json = excluded.config_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    key.strip(),
+                    provider.strip().lower(),
+                    tenant_id,
+                    owner,
+                    status,
+                    mode,
+                    display_name,
+                    credentials_ref,
+                    payload,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM channel_accounts WHERE key = ?", (key.strip(),)).fetchone()
+        return _account(row)
+
+    def get_account(self, account_id: int) -> ChannelAccount | None:
+        with self._lock, self._session() as conn:
+            row = conn.execute("SELECT * FROM channel_accounts WHERE id = ?", (account_id,)).fetchone()
+        return _account(row) if row is not None else None
+
+    def get_account_by_key(self, key: str) -> ChannelAccount | None:
+        with self._lock, self._session() as conn:
+            row = conn.execute("SELECT * FROM channel_accounts WHERE key = ?", (key.strip(),)).fetchone()
+        return _account(row) if row is not None else None
+
+    def list_accounts(
+        self,
+        *,
+        tenant_id: int | None = None,
+        provider: str | None = None,
+        active_only: bool = False,
+    ) -> list[ChannelAccount]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tenant_id is not None:
+            clauses.append("tenant_id = ?")
+            params.append(tenant_id)
+        if provider:
+            clauses.append("provider = ?")
+            params.append(provider.strip().lower())
+        if active_only:
+            clauses.append("status = 'active'")
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock, self._session() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM channel_accounts{where} ORDER BY id", tuple(params)
+            ).fetchall()
+        return [_account(row) for row in rows]
+
+    def update_account(self, account_id: int, **fields: Any) -> ChannelAccount:
+        current = self.get_account(account_id)
+        if current is None:
+            raise KeyError(f"channel account {account_id} not found")
+        allowed = {"owner", "status", "mode", "display_name", "credentials_ref", "config", "tenant_id", "provider"}
+        patch = {key: value for key, value in fields.items() if key in allowed and value is not None}
+        if not patch:
+            return current
+        config = current.config
+        if "config" in patch:
+            config = patch.pop("config")
+        now = now_iso()
+        with self._lock, self._session() as conn:
+            conn.execute(
+                """
+                UPDATE channel_accounts SET
+                    tenant_id = ?, provider = ?, owner = ?, status = ?, mode = ?,
+                    display_name = ?, credentials_ref = ?, config_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    patch.get("tenant_id", current.tenant_id),
+                    patch.get("provider", current.provider),
+                    patch.get("owner", current.owner),
+                    patch.get("status", current.status),
+                    patch.get("mode", current.mode),
+                    patch.get("display_name", current.display_name),
+                    patch.get("credentials_ref", current.credentials_ref),
+                    json.dumps(config, ensure_ascii=False),
+                    now,
+                    account_id,
+                ),
+            )
+            row = conn.execute("SELECT * FROM channel_accounts WHERE id = ?", (account_id,)).fetchone()
+        return _account(row)
+
+    def delete_account(self, account_id: int) -> None:
+        with self._lock, self._session() as conn:
+            conn.execute("DELETE FROM channel_accounts WHERE id = ?", (account_id,))
+
+    def create_tenant_channel(
+        self,
+        *,
+        tenant_id: int,
+        account_id: int,
+        channel: str,
+        address: str = "",
+        enabled: bool = False,
+        presentation: dict[str, Any] | None = None,
+    ) -> TenantChannel:
+        now = now_iso()
+        payload = json.dumps(presentation or {}, ensure_ascii=False)
+        with self._lock, self._session() as conn:
+            conn.execute(
+                """
+                INSERT INTO tenant_channels (
+                    tenant_id, account_id, channel, address, enabled,
+                    presentation_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                    tenant_id = excluded.tenant_id,
+                    channel = excluded.channel,
+                    address = excluded.address,
+                    enabled = excluded.enabled,
+                    presentation_json = excluded.presentation_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    tenant_id,
+                    account_id,
+                    _clean_channel(channel),
+                    address,
+                    int(bool(enabled)),
+                    payload,
+                    now,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM tenant_channels WHERE account_id = ?", (account_id,)).fetchone()
+        return _tenant_channel(row)
+
+    def get_tenant_channel(self, account_id: int) -> TenantChannel | None:
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                "SELECT * FROM tenant_channels WHERE account_id = ?", (account_id,)
+            ).fetchone()
+        return _tenant_channel(row) if row is not None else None
+
+    def list_tenant_channels(self, tenant_id: int) -> list[TenantChannel]:
+        with self._lock, self._session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM tenant_channels WHERE tenant_id = ? ORDER BY id", (tenant_id,)
+            ).fetchall()
+        return [_tenant_channel(row) for row in rows]
+
+    def update_tenant_channel(self, channel_id: int, **fields: Any) -> TenantChannel:
+        with self._lock, self._session() as conn:
+            row = conn.execute("SELECT * FROM tenant_channels WHERE id = ?", (channel_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"tenant channel {channel_id} not found")
+            current = _tenant_channel(row)
+            allowed = {"address", "enabled", "presentation", "channel", "tenant_id"}
+            patch = {key: value for key, value in fields.items() if key in allowed and value is not None}
+            presentation = current.presentation
+            if "presentation" in patch:
+                presentation = patch.pop("presentation")
+            conn.execute(
+                """
+                UPDATE tenant_channels SET
+                    tenant_id = ?, channel = ?, address = ?, enabled = ?,
+                    presentation_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    patch.get("tenant_id", current.tenant_id),
+                    patch.get("channel", current.channel),
+                    patch.get("address", current.address),
+                    int(bool(patch.get("enabled", current.enabled))),
+                    json.dumps(presentation, ensure_ascii=False),
+                    now_iso(),
+                    channel_id,
+                ),
+            )
+            row = conn.execute("SELECT * FROM tenant_channels WHERE id = ?", (channel_id,)).fetchone()
+        return _tenant_channel(row)
+
+    def account_for_tenant(self, tenant_id: int, provider: str) -> ChannelAccount | None:
+        """The active dedicated account of a tenant with an enabled channel."""
+        accounts = self.list_accounts(tenant_id=tenant_id, provider=provider, active_only=True)
+        for account in accounts:
+            channel = self.get_tenant_channel(account.id)
+            if channel is not None and channel.enabled:
+                return account
+        return None
+
+    def assign_unbound_records(self, tenant_id: int, channel: str, account_id: int) -> dict[str, int]:
+        """Backfill legacy rows that predate the channel account registry."""
+        channel = _clean_channel(channel)
+        with self._lock, self._session() as conn:
+            counts = {}
+            for table in ("care_threads", "care_messages", "care_link_tokens"):
+                cursor = conn.execute(
+                    f"UPDATE {table} SET account_id = ? WHERE tenant_id = ? AND channel = ? AND account_id = 0",
+                    (account_id, tenant_id, channel),
+                )
+                counts[table] = cursor.rowcount
+        return counts
 
     # -- profiles and contacts -------------------------------------------
 
@@ -868,20 +1106,22 @@ class CareStore:
         dialogue_message_id: int | None = None,
         external_message_id: str = "",
         error: str = "",
+        account_id: int = 0,
     ) -> CareMessage:
         now = now_iso()
         with self._lock, self._session() as conn:
             cursor = conn.execute(
                 """
                 INSERT INTO care_messages (
-                    tenant_id, profile_id, thread_id, session_id, channel, direction,
+                    tenant_id, profile_id, thread_id, account_id, session_id, channel, direction,
                     dialogue_message_id, external_message_id, kind, status, text, error, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tenant_id,
                     profile_id,
                     thread_id,
+                    account_id or 0,
                     session_id,
                     _clean_channel(channel),
                     direction,
@@ -977,17 +1217,19 @@ class CareStore:
         external_chat_id: str,
         dialogue_session_id: str,
         status: str = "active",
+        account_id: int = 0,
     ) -> CareThread:
         now = now_iso()
         with self._lock, self._session() as conn:
             conn.execute(
                 """
                 INSERT INTO care_threads (
-                    tenant_id, profile_id, channel, external_id, external_chat_id,
+                    tenant_id, profile_id, account_id, channel, external_id, external_chat_id,
                     dialogue_session_id, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tenant_id, channel, external_id) DO UPDATE SET
                     profile_id = excluded.profile_id,
+                    account_id = excluded.account_id,
                     external_chat_id = excluded.external_chat_id,
                     dialogue_session_id = excluded.dialogue_session_id,
                     status = excluded.status,
@@ -996,6 +1238,7 @@ class CareStore:
                 (
                     tenant_id,
                     profile_id,
+                    account_id or 0,
                     _clean_channel(channel),
                     external_id,
                     external_chat_id,
@@ -1012,6 +1255,7 @@ class CareStore:
         return _thread(row)
 
     def thread_by_external_any(self, *, channel: str, external_id: str) -> CareThread | None:
+        """Legacy lookup without an account. Never use it for inbound routing."""
         with self._lock, self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM care_threads WHERE channel = ? AND external_id = ? ORDER BY id DESC LIMIT 1",
@@ -1019,12 +1263,28 @@ class CareStore:
             ).fetchone()
         return _thread(row) if row is not None else None
 
-    def thread_by_external(self, *, tenant_id: int, channel: str, external_id: str) -> CareThread | None:
+    def thread_by_external(
+        self,
+        *,
+        tenant_id: int,
+        channel: str,
+        external_id: str,
+        account_id: int | None = None,
+    ) -> CareThread | None:
         with self._lock, self._session() as conn:
-            row = conn.execute(
-                "SELECT * FROM care_threads WHERE tenant_id = ? AND channel = ? AND external_id = ?",
-                (tenant_id, _clean_channel(channel), external_id),
-            ).fetchone()
+            if account_id is None:
+                row = conn.execute(
+                    "SELECT * FROM care_threads WHERE tenant_id = ? AND channel = ? AND external_id = ?",
+                    (tenant_id, _clean_channel(channel), external_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT * FROM care_threads
+                    WHERE tenant_id = ? AND channel = ? AND external_id = ? AND account_id = ?
+                    """,
+                    (tenant_id, _clean_channel(channel), external_id, account_id),
+                ).fetchone()
         return _thread(row) if row is not None else None
 
     def set_thread_status(self, thread_id: int, *, status: str) -> None:
@@ -1068,6 +1328,7 @@ class CareStore:
         channel: str,
         session_id: str = "",
         ttl_minutes: int = 60,
+        account_id: int = 0,
     ) -> str:
         raw = secrets.token_urlsafe(16)
         now = datetime.now(UTC)
@@ -1075,13 +1336,14 @@ class CareStore:
             conn.execute(
                 """
                 INSERT INTO care_link_tokens (
-                    token_hash, tenant_id, profile_id, session_id, channel, expires_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    token_hash, tenant_id, profile_id, account_id, session_id, channel, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     _hash_token(raw),
                     tenant_id,
                     profile_id,
+                    account_id or 0,
                     session_id,
                     _clean_channel(channel),
                     (now + timedelta(minutes=max(1, ttl_minutes))).isoformat(),
@@ -1111,14 +1373,17 @@ class CareStore:
             conn.execute("UPDATE care_link_tokens SET used_at = ? WHERE id = ?", (now.isoformat(), row["id"]))
         return dict(row)
 
-    def remember_webhook_event(self, *, channel: str, event_id: str) -> bool:
+    def remember_webhook_event(self, *, channel: str, event_id: str, account_id: int = 0) -> bool:
         """Return True when the event is new; False for a duplicate delivery."""
         if not event_id:
             return True
         with self._lock, self._session() as conn:
             cursor = conn.execute(
-                "INSERT OR IGNORE INTO care_webhook_events (channel, event_id, created_at) VALUES (?, ?, ?)",
-                (_clean_channel(channel), event_id, now_iso()),
+                """
+                INSERT OR IGNORE INTO care_webhook_events (account_id, channel, event_id, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (account_id or 0, _clean_channel(channel), event_id, now_iso()),
             )
         return bool(cursor.rowcount)
 
@@ -1157,6 +1422,9 @@ class CareStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 5000")
+        # Some container filesystems fail to create SQLite temp files during
+        # bulk UPDATEs ("unable to open database file"); the care DB is small.
+        conn.execute("PRAGMA temp_store = MEMORY")
         try:
             yield conn
             conn.commit()
@@ -1277,6 +1545,7 @@ class CareStore:
                     token_hash TEXT NOT NULL UNIQUE,
                     tenant_id INTEGER NOT NULL,
                     profile_id INTEGER NOT NULL REFERENCES care_profiles(id) ON DELETE CASCADE,
+                    account_id INTEGER NOT NULL DEFAULT 0,
                     session_id TEXT NOT NULL DEFAULT '',
                     channel TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
@@ -1288,6 +1557,7 @@ class CareStore:
                     id INTEGER PRIMARY KEY,
                     tenant_id INTEGER NOT NULL,
                     profile_id INTEGER NOT NULL REFERENCES care_profiles(id) ON DELETE CASCADE,
+                    account_id INTEGER NOT NULL DEFAULT 0,
                     channel TEXT NOT NULL,
                     external_id TEXT NOT NULL,
                     external_chat_id TEXT NOT NULL DEFAULT '',
@@ -1300,7 +1570,6 @@ class CareStore:
                     updated_at TEXT NOT NULL,
                     UNIQUE (tenant_id, channel, external_id)
                 );
-
                 CREATE TABLE IF NOT EXISTS care_tasks (
                     id INTEGER PRIMARY KEY,
                     tenant_id INTEGER NOT NULL,
@@ -1336,6 +1605,7 @@ class CareStore:
                     tenant_id INTEGER NOT NULL,
                     profile_id INTEGER,
                     thread_id INTEGER REFERENCES care_threads(id) ON DELETE SET NULL,
+                    account_id INTEGER NOT NULL DEFAULT 0,
                     session_id TEXT NOT NULL DEFAULT '',
                     channel TEXT NOT NULL,
                     direction TEXT NOT NULL,
@@ -1349,15 +1619,12 @@ class CareStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_care_messages_session
                     ON care_messages (session_id, created_at);
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_care_messages_external
-                    ON care_messages (channel, external_message_id)
-                    WHERE external_message_id <> '';
-
                 CREATE TABLE IF NOT EXISTS care_webhook_events (
+                    account_id INTEGER NOT NULL DEFAULT 0,
                     channel TEXT NOT NULL,
                     event_id TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    PRIMARY KEY (channel, event_id)
+                    PRIMARY KEY (account_id, channel, event_id)
                 );
 
                 CREATE TABLE IF NOT EXISTS care_events (
@@ -1371,6 +1638,37 @@ class CareStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_care_events_tenant_created
                     ON care_events (tenant_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS channel_accounts (
+                    id INTEGER PRIMARY KEY,
+                    key TEXT NOT NULL UNIQUE,
+                    provider TEXT NOT NULL,
+                    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+                    owner TEXT NOT NULL DEFAULT 'platform',
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    mode TEXT NOT NULL DEFAULT 'mock',
+                    display_name TEXT NOT NULL DEFAULT '',
+                    credentials_ref TEXT NOT NULL DEFAULT '',
+                    config_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_channel_accounts_tenant
+                    ON channel_accounts (tenant_id, provider);
+
+                CREATE TABLE IF NOT EXISTS tenant_channels (
+                    id INTEGER PRIMARY KEY,
+                    tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+                    account_id INTEGER NOT NULL UNIQUE REFERENCES channel_accounts(id) ON DELETE CASCADE,
+                    channel TEXT NOT NULL,
+                    address TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    presentation_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_tenant_channels_tenant
+                    ON tenant_channels (tenant_id, channel);
 
                 CREATE TABLE IF NOT EXISTS care_settings (
                     tenant_id INTEGER PRIMARY KEY,
@@ -1395,6 +1693,53 @@ class CareStore:
                     channel_priority_json TEXT NOT NULL DEFAULT '["max","vk","sms","email"]',
                     updated_at TEXT NOT NULL
                 );
+                """
+            )
+            for table in ("care_threads", "care_messages", "care_link_tokens"):
+                columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if "account_id" not in columns:
+                    conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN account_id INTEGER NOT NULL DEFAULT 0"
+                    )
+            webhook_columns = {row[1] for row in conn.execute("PRAGMA table_info(care_webhook_events)")}
+            if "account_id" not in webhook_columns:
+                conn.execute('DROP TABLE IF EXISTS "care_webhook_events_legacy"')
+                conn.execute("ALTER TABLE care_webhook_events RENAME TO care_webhook_events_legacy")
+                conn.execute(
+                    """
+                    CREATE TABLE care_webhook_events (
+                        account_id INTEGER NOT NULL DEFAULT 0,
+                        channel TEXT NOT NULL,
+                        event_id TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (account_id, channel, event_id)
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO care_webhook_events (account_id, channel, event_id, created_at)
+                    SELECT 0, channel, event_id, created_at FROM care_webhook_events_legacy
+                    """
+                )
+                # SQLite needs a commit between the rename/insert and DROP TABLE;
+                # without it the drop inside the implicit transaction fails with
+                # "unable to open database file" on some builds.
+                conn.commit()
+                conn.execute('DROP TABLE "care_webhook_events_legacy"')
+            conn.commit()
+            conn.execute("DROP INDEX IF EXISTS idx_care_messages_external")
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_care_messages_external
+                ON care_messages (account_id, channel, external_message_id)
+                WHERE external_message_id <> ''
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_care_threads_account
+                ON care_threads (account_id, channel, external_id)
                 """
             )
             settings_columns = {row[1] for row in conn.execute("PRAGMA table_info(care_settings)")}
@@ -1542,6 +1887,7 @@ def _message(row: sqlite3.Row) -> CareMessage:
         text=row["text"],
         error=row["error"],
         created_at=row["created_at"],
+        account_id=int(row["account_id"] or 0) if "account_id" in row.keys() else 0,
     )
 
 
@@ -1571,6 +1917,46 @@ def _thread(row: sqlite3.Row) -> CareThread:
         processing_until=row["processing_until"],
         last_inbound_at=row["last_inbound_at"],
         last_outbound_at=row["last_outbound_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        account_id=int(row["account_id"] or 0) if "account_id" in row.keys() else 0,
+    )
+
+
+def _json_dict(value: str | None) -> dict:
+    try:
+        parsed = json.loads(value or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _account(row: sqlite3.Row) -> ChannelAccount:
+    return ChannelAccount(
+        id=int(row["id"]),
+        key=row["key"],
+        provider=(row["provider"] or "").strip().lower(),
+        tenant_id=int(row["tenant_id"]),
+        owner=row["owner"] or "platform",
+        status=row["status"] or "draft",
+        mode=row["mode"] or "mock",
+        display_name=row["display_name"] or "",
+        credentials_ref=row["credentials_ref"] or "",
+        config=_json_dict(row["config_json"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def _tenant_channel(row: sqlite3.Row) -> TenantChannel:
+    return TenantChannel(
+        id=int(row["id"]),
+        tenant_id=int(row["tenant_id"]),
+        account_id=int(row["account_id"]),
+        channel=_clean_channel(row["channel"]),
+        address=row["address"] or "",
+        enabled=bool(row["enabled"]),
+        presentation=_json_dict(row["presentation_json"]),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
