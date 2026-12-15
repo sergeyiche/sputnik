@@ -213,15 +213,30 @@ Callback URL для help:
 https://spootnik.online/v1/care/webhooks/vk-help/vk
 ```
 
-Скрипт `scripts/vk_channel_setup.py` проверяет права, создаёт/обновляет callback-сервер, включает события и сохраняет `callback_secret`/`callback_confirmation` в `.env`:
+Сначала заведите аккаунт (можно в `mock`, это не включает сеть):
+
+```bash
+.venv/bin/python scripts/seed_channels.py --tenant help --providers vk \
+    --vk-key vk-help --vk-credentials-ref env:HELP_VK --mode mock
+```
+
+Затем `scripts/vk_channel_setup.py` проверяет права, сохраняет секрет/confirmation и создаёт callback-сервер:
 
 ```bash
 .venv/bin/python scripts/vk_channel_setup.py check --account vk-help
-.venv/bin/python scripts/vk_channel_setup.py servers --account vk-help
+.venv/bin/python scripts/vk_channel_setup.py prepare --account vk-help
+# перезапустить API, чтобы он прочитал callback_secret/confirmation из .env
 .venv/bin/python scripts/vk_channel_setup.py callback --account vk-help
 ```
 
-После этого аккаунт `vk-help` заводится/переводится в live скриптом `seed_channels.py`.
+`prepare` сохраняет `callback_secret` и `callback_confirmation`; `callback` только после этого создаёт сервер и включает события. Если запустить `callback` сразу, он сам сделает `prepare` и попросит перезапустить API и повторить команду — это защита от того, что VK пришлёт confirmation раньше, чем API его узнает.
+
+После настройки callback переведите аккаунт в live:
+
+```bash
+.venv/bin/python scripts/seed_channels.py --tenant help --providers vk \
+    --vk-key vk-help --vk-credentials-ref env:HELP_VK --mode live
+```
 
 ## 7. Email
 

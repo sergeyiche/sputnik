@@ -113,7 +113,7 @@ def _group_id(credentials: dict[str, str]) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="VK channel callback setup")
-    parser.add_argument("command", choices=("check", "servers", "callback"))
+    parser.add_argument("command", choices=("check", "servers", "prepare", "callback"))
     parser.add_argument("--account", default="vk-help", help="channel_accounts.key")
     parser.add_argument("--url", default="", help="callback URL; default per-account")
     args = parser.parse_args()
@@ -163,8 +163,32 @@ def main() -> int:
             print(item.get("id"), item.get("url"), item.get("title"))
         return 0
 
-    # callback
-    secret = credentials.get("callback_secret") or secrets.token_hex(24)
+    # callback / prepare
+    # The API process reads callback_secret and callback_confirmation from .env
+    # on startup.  Persist them first, then restart the API, then set the
+    # callback server; otherwise VK's confirmation request would get 503.
+    secret = credentials.get("callback_secret", "")
+    confirmation = credentials.get("callback_confirmation", "")
+    if args.command == "prepare" or not secret or not confirmation:
+        secret = secret or secrets.token_hex(24)
+        confirmation = api("groups.getCallbackConfirmationCode", token, group_id=group_id).get("code", "")
+        info = api("groups.getById", token, group_id=group_id, fields="screen_name")
+        group = (info.get("groups") or [info])[0]
+        _persist(
+            account,
+            {
+                "group_id": str(group_id),
+                "community_name": group.get("screen_name") or credentials.get("community_name", ""),
+                "callback_secret": secret,
+                "callback_confirmation": confirmation,
+            },
+        )
+        if args.command == "prepare":
+            print("callback credentials saved; restart the API before setting the server")
+        else:
+            print("callback credentials were missing; saved them. Restart the API and rerun callback")
+        return 0
+
     servers = api("groups.getCallbackServers", token, group_id=group_id).get("items", [])
     existing = next((item for item in servers if item.get("url") == url), None)
     if existing:
@@ -202,18 +226,6 @@ def main() -> int:
         message_deny=1,
         message_read=0,
         message_typing_state=1,
-    )
-    confirmation = api("groups.getCallbackConfirmationCode", token, group_id=group_id).get("code", "")
-    info = api("groups.getById", token, group_id=group_id, fields="screen_name")
-    group = (info.get("groups") or [info])[0]
-    _persist(
-        account,
-        {
-            "group_id": str(group_id),
-            "community_name": group.get("screen_name") or credentials.get("community_name", ""),
-            "callback_secret": secret,
-            "callback_confirmation": confirmation,
-        },
     )
     print("callback enabled:", url)
     return 0
