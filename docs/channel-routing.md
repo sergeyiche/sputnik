@@ -13,7 +13,7 @@
 | 3 | Удаление `CARE_DEFAULT_TENANT_SLUG` и `thread_by_external_any` из маршрутизации | ✅ |
 | 4 | Seed/backfill текущих parkinson MAX/VK-аккаунтов | ✅ `scripts/seed_channels.py` |
 | 5 | Регистрация help-бота и `privet@`, включение help | 🟡 MAX-токен получен, аккаунт `max-help` заведён в mock; live и почта — после деплоя |
-| 6 | Разделение VK: `fondparkinson` → parkinson, платформенное сообщество → help | ⏳ ждёт сообщество help |
+| 6 | Разделение VK: `fondparkinson` → parkinson, платформенное сообщество → help | 🟡 `vk-help` заведён (sputnik_orbita, id 244044170), права и confirmation получены; callback на `/vk-help/vk` — после деплоя |
 | 7 | Входящая почта (IMAP-воркер, `Reply-To`, `Message-ID`) | ⏳ не начато |
 | 8 | Консоль оператора: аккаунты, статус модерации, тест, ротация | ⏳ не начато |
 | 9 | Per-account outreach (адаптеры и ссылки в CareService) | ✅ базово |
@@ -196,6 +196,8 @@ URL по аккаунтам:
 - Токен можно отозвать в любой момент; нужен алерт и процедура перевыпуска.
 
 ### Настройка Callback API для help
+
+Текущее состояние: сообщество help — `sputnik_orbita` (id `244044170`), права ключа `messages` и `manage`. В сообществе уже есть callback-сервер на старом общем URL `/v1/care/webhooks/vk`; при запуске `callback` скрипт обновит его на `/vk-help/vk`, а не создаст второй.
 
 Нужны три значения в `.env` (или в файле секрета):
 
