@@ -114,12 +114,14 @@ def parse_email(raw: bytes, *, uid: str = "") -> EmailInbound | None:
         message_id = f"<uid-{uid or uuid.uuid4().hex}@spootnik.local>"
     auto_submitted = _header(message.get("Auto-Submitted")).lower()
     precedence = _header(message.get("Precedence")).lower()
+    report_type = str(message.get_param("report-type") or "").lower()
     auto = bool(
         (auto_submitted and auto_submitted != "no")
         or precedence in {"bulk", "list", "junk"}
         or _header(message.get("X-Sputnik-Auto"))
         or _header(message.get("List-Id"))
         or _header(message.get("X-Autoreply"))
+        or report_type in {"dmarc", "arf"}
     )
     text = _body_text(message)
     if not text and not auto:

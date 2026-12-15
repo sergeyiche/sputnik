@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 from email.message import EmailMessage
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from apps.api.app.api.routes import care as care_module
 from packages.care import email_worker
@@ -186,3 +188,15 @@ def test_email_uses_onboarding_workflow(email_env) -> None:
     assert len(adapter.sent) == 1
     assert "Ответ RAG для почты" in adapter.sent[0]["text"]
     assert "специалисту по подключению" in adapter.sent[0]["text"]
+
+
+def test_parse_email_marks_dmarc_reports_as_auto() -> None:
+    message = MIMEMultipart("report", report_type="dmarc")
+    message["From"] = "dmarc-noreply@example.com"
+    message["To"] = "dmarc@spootnik.online"
+    message["Subject"] = "Report domain: spootnik.online"
+    message["Message-ID"] = "<report@example.com>"
+    message.attach(MIMEText("aggregate report", "plain"))
+    parsed = parse_email(message.as_bytes(), uid="20")
+    assert parsed is not None
+    assert parsed.auto is True
