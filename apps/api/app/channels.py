@@ -16,6 +16,7 @@ from typing import Any
 
 from apps.api.app.config import settings
 from packages.care.models import ChannelAccount
+from packages.messaging.email.adapter import EmailAdapter, MockEmailAdapter
 from packages.messaging.max.adapter import MaxBotAdapter, MockMaxAdapter
 from packages.messaging.vk.adapter import MockVkAdapter, VkBotAdapter
 
@@ -32,6 +33,21 @@ _JSON_KEYS = (
     "api_base",
     "api_version",
     "ca_bundle",
+    "address",
+    "mailbox",
+    "imap_host",
+    "imap_port",
+    "imap_user",
+    "imap_password",
+    "imap_ssl",
+    "smtp_host",
+    "smtp_port",
+    "smtp_user",
+    "smtp_password",
+    "smtp_security",
+    "from_address",
+    "from_name",
+    "sent_folder",
 )
 
 
@@ -153,6 +169,37 @@ def vk_adapter_for(account: ChannelAccount) -> VkBotAdapter:
         api_base=creds.get("api_base") or settings.vk_api_base,
         api_version=creds.get("api_version") or settings.vk_api_version,
     )
+
+
+def email_adapter_for(account: ChannelAccount):
+    creds = credentials_for(account)
+    address = (
+        creds.get("address")
+        or creds.get("mailbox")
+        or account.config.get("address")
+        or account.key
+    ).strip()
+    if account.mode == "mock":
+        return MockEmailAdapter(address)
+    adapter = EmailAdapter(
+        address=address,
+        smtp_host=creds.get("smtp_host", ""),
+        smtp_port=int(creds.get("smtp_port") or 465),
+        smtp_username=creds.get("smtp_user", ""),
+        smtp_password=creds.get("smtp_password", ""),
+        smtp_security=creds.get("smtp_security") or "ssl",
+        from_address=creds.get("from_address") or address,
+        from_name=creds.get("from_name") or "ИИ-помощник «Спутник»",
+        imap_host=creds.get("imap_host", ""),
+        imap_port=int(creds.get("imap_port") or 993),
+        imap_username=creds.get("imap_user") or creds.get("imap_username") or address,
+        imap_password=creds.get("imap_password", ""),
+        imap_ssl=(creds.get("imap_ssl", "true").strip().lower() not in {"0", "false", "no"}),
+        sent_folder=creds.get("sent_folder") or "Sent",
+    )
+    if not adapter.configured:
+        raise RuntimeError(f"email account {account.key} is not fully configured")
+    return adapter
 
 
 def account_webhook_secret(account: ChannelAccount) -> str:

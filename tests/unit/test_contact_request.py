@@ -19,7 +19,7 @@ from packages.skills.contact_request import (
     summarize_contact_request,
 )
 from packages.skills.contacts import ContactSlots, extract_contacts
-from packages.skills.seeds import PARKINSON_WORKFLOW_SKILLS
+from packages.skills.seeds import HELP_WORKFLOW_SKILLS, PARKINSON_WORKFLOW_SKILLS
 from packages.skills.tools import ToolContext, call_tool
 from packages.skills.workflow import plan_workflow_turn
 
@@ -372,3 +372,40 @@ def test_summary_org_fills_email_when_slots_have_only_channel(tmp_path: Path) ->
     assert "ООО «Ромашка»" in subject
     assert "Имя: Иван" in body
     assert "Организация: ООО «Ромашка»" in body
+
+
+def test_help_onboarding_answers_first_and_offers_contact(tmp_path: Path) -> None:
+    store, _, tenant, _ = _setup(tmp_path)
+    existing = next(item for item in store.list_skills(tenant.id) if item.name == "contact-request")
+    skill = store.update_skill(tenant.id, existing.id, HELP_WORKFLOW_SKILLS[0])
+    turn = plan_workflow_turn(
+        store=store,
+        tenant_id=tenant.id,
+        session_id="sess-help-offer",
+        question="Как подключить Спутник?",
+        skill=skill,
+    )
+    assert turn is not None
+    assert turn.mode == "offer"
+    assert "специалисту по подключению" in turn.answer_suffix
+
+
+def test_help_contact_request_goes_to_privet_mailbox(tmp_path: Path) -> None:
+    store, dialogue, tenant, _ = _setup(tmp_path)
+    existing = next(item for item in store.list_skills(tenant.id) if item.name == "contact-request")
+    skill = store.update_skill(tenant.id, existing.id, HELP_WORKFLOW_SKILLS[0])
+    mailer = FakeMailer()
+    llm = FakeLLM(_summary_payload())
+    context = _context(store, dialogue, tenant, skill, "sess-help-recipient", "Хочу подключить", llm, mailer)
+    slots = ContactSlots(name="Анна", organization="НКО", email="anna@example.com")
+    result = send_contact_request_tool(
+        payload={
+            "request_id": "req-help-1",
+            "slots": slots.to_dict(),
+            "confirmation": "Передал ваше обращение специалисту по подключению.",
+        },
+        context=context,
+    )
+    assert result.ok, result.error
+    assert len(mailer.messages) == 1
+    assert mailer.messages[0]["to_email"] == "privet@spootnik.online"

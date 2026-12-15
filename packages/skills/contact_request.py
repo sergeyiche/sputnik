@@ -444,7 +444,8 @@ def send_contact_request_tool(
         logger.warning("contact_request.skipped reason=no_contact request_id=%s", request_id)
         return ToolResult(ok=False, message=_failure_text(config), request_id=request_id, error="no_contact")
 
-    to_email = (getattr(context.tenant, "email", "") or "").strip().lower()
+    recipient_override = str(config.get("recipient_email") or "").strip().lower()
+    to_email = (recipient_override or getattr(context.tenant, "email", "") or "").strip().lower()
     if not valid_email(to_email):
         logger.warning("contact_request.skipped reason=no_recipient request_id=%s", request_id)
         if run_id is not None:
@@ -542,7 +543,7 @@ def send_contact_request_tool(
         int((time.monotonic() - summary_started) * 1000),
     )
 
-    to_email, subject, body = compose_contact_email(
+    _, subject, body = compose_contact_email(
         tenant=context.tenant,
         request_id=request_id,
         slots=slots,

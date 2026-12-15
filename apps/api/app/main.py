@@ -20,6 +20,8 @@ from apps.api.app.host_middleware import PlatformHostMiddleware
 async def lifespan(_app: FastAPI):
     worker_task = None
     stop = None
+    email_task = None
+    email_stop = None
     max_tasks: list[asyncio.Task] = []
     max_stop = None
     if settings.care_enabled and settings.max_mode == "polling":
@@ -33,6 +35,13 @@ async def lifespan(_app: FastAPI):
             max_tasks.append(
                 asyncio.create_task(run_max_polling(account, stop=max_stop))
             )
+    if settings.care_enabled and settings.care_email_worker_enabled:
+        from packages.care.email_worker import run_email_worker
+
+        email_stop = asyncio.Event()
+        email_task = asyncio.create_task(
+            run_email_worker(stop=email_stop, poll_seconds=settings.care_email_poll_seconds)
+        )
     if settings.care_enabled and settings.care_worker_enabled:
         from apps.api.app.deps import get_care_service
         from packages.care.worker import start_worker
@@ -48,8 +57,12 @@ async def lifespan(_app: FastAPI):
             stop.set()
         if max_stop is not None:
             max_stop.set()
+        if email_stop is not None:
+            email_stop.set()
         if worker_task is not None:
             await worker_task
+        if email_task is not None:
+            await email_task
         for task in max_tasks:
             await task
 

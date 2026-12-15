@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 # Seeded once per tenant (idempotent by skill.name). Bodies stay short — facts come from RAG.
@@ -667,6 +668,77 @@ PARKINSON_WORKFLOW_SKILLS: list[dict[str, Any]] = [
             "ambiguous_handle_question": "Это MAX или VK? Уточните, пожалуйста.",
             "cancel_phrases": ["нет", "отмена", "не надо", "не отправляйте", "стоп", "передумал"],
             "confirm_phrases": ["да", "верно", "подтверждаю", "отправляйте", "передавайте"],
+        },
+    },
+]
+
+# Help tenant: the same deterministic contact-request workflow, but the
+# conversation is about connecting an organization to the platform.  The skill
+# name must stay "contact-request": packages/skills/workflow.py looks it up by
+# that name for every channel (widget, MAX, VK, email).
+HELP_WORKFLOW_SKILLS: list[dict[str, Any]] = [
+    {
+        **copy.deepcopy(PARKINSON_WORKFLOW_SKILLS[0]),
+        "title": "Подключение Спутника",
+        "description": (
+            "Помогает организации подключить «Спутник»: отвечает на вопросы о платформе, "
+            "собирает контакты и передаёт обращение специалисту по подключению. "
+            "Включать, когда спрашивают, как подключить, сколько стоит, хотят демо, "
+            "оставить заявку, связаться с командой, обсудить внедрение или сотрудничество."
+        ),
+        "body": """## Что делаем
+- Отвечаем на вопросы о платформе по базе знаний.
+- Если человек хочет подключить, посмотреть демо, обсудить внедрение или сотрудничество — собираем контакт и передаём специалисту по подключению.
+- Не обещаем сроки, скидки и индивидуальные условия, которых нет в базе знаний.
+- Не отправляем письмо без контакта.
+- Сценарий одинаков для виджета, MAX, VK и почты: канал не меняет порядок действий.
+
+## Чего не делаем
+- Не придумываем цены, сроки и состав работ.
+- Не даём медицинских советов.
+- Не просим лишние персональные данные: достаточно имени, организации и удобного способа связи.""",
+        "examples": [
+            "Как подключить Спутник?",
+            "Хотим посмотреть демо",
+            "Сколько стоит подключение?",
+            "Как оставить заявку на подключение?",
+            "Хочу обсудить внедрение в нашей НКО",
+            "Кому написать по поводу подключения?",
+            "Мы фонд, хотим попробовать Спутника",
+        ],
+        "config": {
+            **copy.deepcopy(PARKINSON_WORKFLOW_SKILLS[0]["config"]),
+            "recipient": "account_email",
+            "recipient_email": "privet@spootnik.online",
+            "answer_first": True,
+            "fallback_contact": "privet@spootnik.online",
+            "confirmation_text": (
+                "Передал ваше обращение специалисту по подключению. "
+                "Он свяжется с вами в ближайшее время."
+            ),
+            "contact_info_text": (
+                "С командой «Спутника» можно связаться:\n"
+                "- Почта: privet@spootnik.online\n"
+                "- Сайт: https://spootnik.online\n"
+                "- ВКонтакте: https://vk.me/sputnik_orbita"
+            ),
+            "offer_text": (
+                "Если удобно, оставьте телефон, email, MAX или VK — "
+                "передам специалисту по подключению."
+            ),
+            "ask_contact_text": "Как с вами связаться? Телефон, email, MAX или VK.",
+            "contact_channels": ["phone", "email", "max", "vk", "telegram"],
+            "intent_patterns": [
+                "подключ\\w*",
+                "внедр\\w*",
+                "демо",
+                "стоимост\\w*",
+                "тариф\\w*",
+                "сколько\\s+стоит",
+                "заявк\\w*",
+                "сотрудничеств\\w*",
+                "коммерческ\\w*\\s+предложен\\w*",
+            ],
         },
     },
 ]

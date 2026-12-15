@@ -8,6 +8,7 @@ route executes.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import uuid
@@ -25,6 +26,8 @@ from packages.skills.contacts import (
     resolve_handle,
 )
 from packages.skills.models import Skill
+
+logger = logging.getLogger(__name__)
 
 CONTACT_REQUEST_NAME = "contact-request"
 CONFIRMATION_TEXT = "Наш специалист свяжется с вами в ближайшее время."
@@ -406,6 +409,16 @@ def plan_workflow_turn(
     question = (question or "").strip()
     lowered = question.casefold()
     request_intent = bool(CONTACT_REQUEST_INTENT.search(question))
+    if not request_intent:
+        extra_patterns = config.get("intent_patterns") if isinstance(config, dict) else None
+        if isinstance(extra_patterns, list):
+            for pattern in extra_patterns:
+                try:
+                    if re.search(str(pattern), question, re.IGNORECASE):
+                        request_intent = True
+                        break
+                except re.error:
+                    logger.warning("invalid workflow intent pattern: %r", pattern)
     info_intent = bool(CONTACT_INFO_INTENT.search(question))
     new_slots = extract_contacts(question)
 
@@ -565,6 +578,11 @@ def plan_workflow_turn(
                 store=store, tenant_id=tenant_id, skill=skill, slots=new_slots, run=run
             )
         return _ambiguous_turn(skill=skill, slots=new_slots, run=run, step="collect_contacts")
+    if config.get("answer_first"):
+        # Answer the question from the knowledge base first and only offer a
+        # contact at the end; the user can ignore the offer and keep asking.
+        run = _start(store, tenant_id, session_id, skill, "await_contact", new_slots)
+        return _offer_turn(store=store, tenant_id=tenant_id, skill=skill, slots=new_slots, run=run)
     run = _start(store, tenant_id, session_id, skill, "collect_contacts", new_slots)
     if info_intent:
         return _info_turn(

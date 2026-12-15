@@ -414,6 +414,36 @@
       cursor: not-allowed;
     }
     .soon-btn .tag { font-size: 11px; font-weight: 700; color: var(--accent-deep); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
+    .messenger-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: inherit;
+      font-weight: 600;
+      border: 1.5px solid var(--accent);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 10px 16px;
+      text-decoration: none;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    .messenger-btn:hover { background: var(--accent-soft); border-color: var(--accent-hover); }
+    .messenger-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+      color: #fff;
+      flex: 0 0 auto;
+    }
+    .messenger-icon--max { background: #1f1f1f; }
+    .messenger-icon--vk { background: #0077ff; }
 
     /* ---------- небо внизу страницы (перед футером) ---------- */
     .page-bottom { position: relative; overflow: hidden; }
@@ -500,7 +530,7 @@
         "url": "https://spootnik.online/",
         "logo": "https://spootnik.online/sputnik-logo-512.png",
         "email": "privet@spootnik.online",
-        "sameAs": []
+        "sameAs": ["https://vk.com/sputnik_orbita", "https://max.ru/se15283646_1_bot"]
       },
       {
         "@type": "WebSite",
@@ -549,7 +579,7 @@
           {
             "@type": "Question",
             "name": "Можно ли подключить мессенджеры?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Telegram и MAX — в ближайшем будущем. Когда мессенджеры подключатся, общаться с ассистентом можно будет не только через виджет на сайте, но и в мессенджерах." }
+            "acceptedAnswer": { "@type": "Answer", "text": "Да. Ассистент уже отвечает в MAX и VK. Telegram — в планах." }
           },
           {
             "@type": "Question",
@@ -766,7 +796,7 @@
           <div class="card card--hover"><h3>Настройка тона и ценностей</h3><p>Тон общения, голос и миссия настраиваются в кабинете — ассистент продолжает бренд организации, а не звучит «из коробки».</p></div>
           <div class="card card--hover"><h3>Навыки под ваши темы</h3><p>Правила поведения для важных сценариев: подбор специалиста, правовая тема, передача контакта — настраиваются без кода.</p></div>
           <div class="card card--hover"><h3>Свой поддомен и изоляция</h3><p>У организации отдельное пространство: своя база, свой промпт, свои диалоги. Данные разных организаций не пересекаются.</p></div>
-          <div class="card card--hover"><h3>Мессенджеры</h3><p><span class="tag">скоро</span><br />Ассистент будет отвечать в Telegram и MAX — там, где ваша аудитория уже общается.</p></div>
+          <div class="card card--hover"><h3>Мессенджеры</h3><p>Ассистент отвечает в MAX и VK — там, где ваша аудитория уже общается. Telegram — в планах.</p></div>
           <div class="card card--hover"><h3>Прозрачные условия</h3><p>Тестовый месяц — бесплатно. Далее — тариф «Стандартный» 16 000 ₽ в месяц; для НКО есть Pro bono — информационное партнёрство.</p></div>
         </div>
       </div>
@@ -864,7 +894,7 @@
         </details>
         <details>
           <summary>Можно ли подключить мессенджеры?</summary>
-          <p>Telegram и MAX — в ближайшем будущем. Когда мессенджеры подключатся, общаться с ассистентом можно будет не только через виджет на сайте, но и в мессенджерах.</p>
+          <p>Да. Ассистент уже отвечает в MAX и VK. Telegram — в планах.</p>
         </details>
         <details>
           <summary>Что будет, если в базе нет ответа?</summary>
@@ -938,10 +968,14 @@
             <a class="btn" href="mailto:privet@spootnik.online">privet@spootnik.online</a>
           </div>
           <div class="contact-row">
-            <button class="soon-btn" type="button" disabled><span class="tag">скоро</span> Telegram</button>
-            <button class="soon-btn" type="button" disabled><span class="tag">скоро</span> MAX</button>
+            <a class="messenger-btn" href="https://max.ru/se15283646_1_bot" target="_blank" rel="noopener noreferrer" aria-label="Написать в MAX">
+              <span class="messenger-icon messenger-icon--max" aria-hidden="true">MAX</span> MAX
+            </a>
+            <a class="messenger-btn" href="https://vk.me/sputnik_orbita" target="_blank" rel="noopener noreferrer" aria-label="Написать во ВКонтакте">
+              <span class="messenger-icon messenger-icon--vk" aria-hidden="true">VK</span> ВКонтакте
+            </a>
           </div>
-          <p class="form-note" style="margin-top: 14px;">Мессенджеры откроем в ближайшее время — здесь появятся активные кнопки.</p>
+          <p class="form-note" style="margin-top: 14px;">Напишите в MAX или VK — ассистент ответит там же. Telegram — в планах.</p>
         </aside>
       </div>
     </section>

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # Care / MAX / SMS
     care_enabled: bool = False
     care_worker_enabled: bool = False
+    care_email_worker_enabled: bool = False
+    care_email_poll_seconds: int = 15
     care_shadow_mode: bool = True
     care_dev_mode: bool = False
     care_profile_updater_enabled: bool = False

@@ -412,6 +412,43 @@ class CareStore:
                 counts[table] = cursor.rowcount
         return counts
 
+    def get_mail_state(self, account_id: int) -> tuple[str, int]:
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                "SELECT uidvalidity, last_uid FROM mail_sync_state WHERE account_id = ?",
+                (account_id,),
+            ).fetchone()
+        if row is None:
+            return "", 0
+        return str(row["uidvalidity"] or ""), int(row["last_uid"] or 0)
+
+    def set_mail_state(self, account_id: int, *, uidvalidity: str, last_uid: int) -> None:
+        with self._lock, self._session() as conn:
+            conn.execute(
+                """
+                INSERT INTO mail_sync_state (account_id, uidvalidity, last_uid, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                    uidvalidity = excluded.uidvalidity,
+                    last_uid = excluded.last_uid,
+                    updated_at = excluded.updated_at
+                """,
+                (account_id, uidvalidity, last_uid, now_iso()),
+            )
+
+    def profile_for_contact(self, tenant_id: int, channel: str, normalized: str):
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                """
+                SELECT p.* FROM care_profiles p
+                JOIN care_contacts c ON c.profile_id = p.id
+                WHERE c.tenant_id = ? AND c.channel = ? AND c.normalized = ?
+                LIMIT 1
+                """,
+                (tenant_id, _contact_channel(channel), normalized),
+            ).fetchone()
+        return _profile(row) if row is not None else None
+
     # -- profiles and contacts -------------------------------------------
 
     def create_profile(
@@ -1669,6 +1706,13 @@ class CareStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_tenant_channels_tenant
                     ON tenant_channels (tenant_id, channel);
+
+                CREATE TABLE IF NOT EXISTS mail_sync_state (
+                    account_id INTEGER PRIMARY KEY REFERENCES channel_accounts(id) ON DELETE CASCADE,
+                    uidvalidity TEXT NOT NULL DEFAULT '',
+                    last_uid INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS care_settings (
                     tenant_id INTEGER PRIMARY KEY,

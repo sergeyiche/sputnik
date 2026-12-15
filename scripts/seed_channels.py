@@ -64,7 +64,7 @@ def _tenant_env(tenant_slug: str, provider: str, suffix: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Register dedicated channel accounts")
     parser.add_argument("--tenant", required=True, help="tenant slug, e.g. parkinson or help")
-    parser.add_argument("--providers", default="max,vk", help="max,vk (default: both)")
+    parser.add_argument("--providers", default="max,vk", help="max,vk,email (default: max,vk)")
     parser.add_argument("--owner", default="platform", choices=("platform", "tenant"))
     parser.add_argument("--mode", default="", help="mock|live; default from MAX_MODE/VK_MODE")
     parser.add_argument("--max-key", default="", help="channel_accounts.key for MAX")
@@ -73,6 +73,9 @@ def main() -> int:
     parser.add_argument("--vk-credentials-ref", default="env:VK")
     parser.add_argument("--max-address", default="")
     parser.add_argument("--vk-address", default="")
+    parser.add_argument("--mail-key", default="")
+    parser.add_argument("--mail-credentials-ref", default="env:HELP_MAIL")
+    parser.add_argument("--mail-address", default="")
     parser.add_argument("--no-enable", action="store_true", help="create tenant_channels disabled")
     parser.add_argument("--backfill", action="store_true", help="fill account_id on legacy rows")
     parser.add_argument("--enable-care", action="store_true", help="enable care settings for the tenant")
@@ -82,8 +85,8 @@ def main() -> int:
     args = parser.parse_args()
 
     providers = _split(args.providers)
-    if not providers or any(item not in {"max", "vk"} for item in providers):
-        parser.error("--providers must be a comma-separated subset of max,vk")
+    if not providers or any(item not in {"max", "vk", "email"} for item in providers):
+        parser.error("--providers must be a comma-separated subset of max,vk,email")
 
     db_path = Path(settings.platform_db_path or ROOT / "data/platform/platform.db")
     if not db_path.exists():
@@ -96,10 +99,19 @@ def main() -> int:
         parser.error(f"tenant {args.tenant!r} not found in {db_path}")
 
     for provider in providers:
-        key = (args.max_key if provider == "max" else args.vk_key) or f"{provider}-{tenant.slug}"
-        default_mode = settings.max_mode if provider == "max" else settings.vk_mode
+        if provider == "max":
+            key = args.max_key or f"max-{tenant.slug}"
+            default_mode = settings.max_mode
+            credentials_ref = args.max_credentials_ref
+        elif provider == "vk":
+            key = args.vk_key or f"vk-{tenant.slug}"
+            default_mode = settings.vk_mode
+            credentials_ref = args.vk_credentials_ref
+        else:
+            key = args.mail_key or f"mail-{tenant.slug}"
+            default_mode = "mock"
+            credentials_ref = args.mail_credentials_ref
         mode = _mode(args.mode or default_mode)
-        credentials_ref = args.max_credentials_ref if provider == "max" else args.vk_credentials_ref
         if provider == "max":
             address = (
                 args.max_address
@@ -108,7 +120,7 @@ def main() -> int:
                 or (settings.max_bot_username if credentials_ref == "env:MAX" else "")
             )
             config = {"bot_username": address}
-        else:
+        elif provider == "vk":
             address = (
                 args.vk_address
                 or _credential_value(credentials_ref, "community_name")
@@ -123,6 +135,14 @@ def main() -> int:
                 ),
                 "community_name": address,
             }
+        else:
+            address = (
+                args.mail_address
+                or _credential_value(credentials_ref, "address")
+                or _credential_value(credentials_ref, "mailbox")
+                or _tenant_env(tenant.slug, "mail", "ADDRESS")
+            )
+            config = {"address": address, "mailbox": address}
         print(
             f"{provider}: key={key} tenant={tenant.slug}({tenant.id}) "
             f"mode={mode} owner={args.owner} credentials={credentials_ref} "
