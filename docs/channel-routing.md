@@ -195,6 +195,34 @@ URL по аккаунтам:
 - Владение сообществом: для Premium — тенант; платформа получает доступ администратора и токен. Если сообщество создаёт платформа, это `owner=platform`, и это компромисс по бренду.
 - Токен можно отозвать в любой момент; нужен алерт и процедура перевыпуска.
 
+### Настройка Callback API для help
+
+Нужны три значения в `.env` (или в файле секрета):
+
+```dotenv
+HELP_VK_COMMUNITY_TOKEN=<токен сообщества>
+HELP_VK_GROUP_ID=<число из адреса сообщества>
+HELP_VK_COMMUNITY_NAME=<короткий адрес без vk.com/>
+```
+
+Токен должен иметь права **«Управление сообществом»** и **«Сообщения сообщества»**. Права фиксируются при создании ключа; если `manage` нет, Callback API через API не настроится. Личный пароль и код из SMS не нужны — достаточно community-токена. Владелец сообщества может выдать платформе права администратора; это не заменяет токен.
+
+Callback URL для help:
+
+```
+https://spootnik.online/v1/care/webhooks/vk-help/vk
+```
+
+Скрипт `scripts/vk_channel_setup.py` проверяет права, создаёт/обновляет callback-сервер, включает события и сохраняет `callback_secret`/`callback_confirmation` в `.env`:
+
+```bash
+.venv/bin/python scripts/vk_channel_setup.py check --account vk-help
+.venv/bin/python scripts/vk_channel_setup.py servers --account vk-help
+.venv/bin/python scripts/vk_channel_setup.py callback --account vk-help
+```
+
+После этого аккаунт `vk-help` заводится/переводится в live скриптом `seed_channels.py`.
+
 ## 7. Email
 
 - Ящик на тенанта: `privet@spootnik.online` → help, `parkinson@spootnik.online` или домен фонда → parkinson, `{slug}@spootnik.online` → Premium-тенант.

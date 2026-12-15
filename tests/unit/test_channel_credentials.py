@@ -66,3 +66,17 @@ def test_env_prefix_reads_bot_token_and_username(monkeypatch) -> None:
     assert data["token"] == "tok"
     assert data["bot_username"] == "id123_bot"
     assert data["webhook_secret"] == "sec"
+
+
+def test_env_prefix_reads_vk_community_token(monkeypatch) -> None:
+    monkeypatch.setenv("HELP_VK_COMMUNITY_TOKEN", "vk-token")
+    monkeypatch.setenv("HELP_VK_GROUP_ID", "123456")
+    monkeypatch.setenv("HELP_VK_COMMUNITY_NAME", "help_community")
+    monkeypatch.setenv("HELP_VK_CALLBACK_SECRET", "vk-secret")
+    monkeypatch.setenv("HELP_VK_CALLBACK_CONFIRMATION", "vk-confirm")
+    data = credentials_for(_account("env:HELP_VK"))
+    assert data["token"] == "vk-token"
+    assert data["group_id"] == "123456"
+    assert data["community_name"] == "help_community"
+    assert data["callback_secret"] == "vk-secret"
+    assert data["callback_confirmation"] == "vk-confirm"

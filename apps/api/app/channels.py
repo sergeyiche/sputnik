@@ -39,8 +39,13 @@ def _from_env(prefix: str) -> dict[str, str]:
     """Read ``PREFIX_TOKEN`` style variables; ``max``/``vk`` fall back to settings."""
     prefix = prefix.strip().upper()
     data = {key: os.getenv(f"{prefix}_{key.upper()}", "") for key in _JSON_KEYS}
-    # MAX business profiles name the token HELP_MAX_BOT_TOKEN, not HELP_MAX_TOKEN.
-    data["token"] = data["token"] or os.getenv(f"{prefix}_BOT_TOKEN", "")
+    # MAX business profiles name the token HELP_MAX_BOT_TOKEN, VK communities
+    # use HELP_VK_COMMUNITY_TOKEN; both differ from PREFIX_TOKEN.
+    data["token"] = (
+        data["token"]
+        or os.getenv(f"{prefix}_BOT_TOKEN", "")
+        or os.getenv(f"{prefix}_COMMUNITY_TOKEN", "")
+    )
     if prefix == "MAX":
         data["token"] = data["token"] or settings.max_token
         data["webhook_secret"] = data["webhook_secret"] or settings.max_webhook_secret
