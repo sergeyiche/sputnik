@@ -227,6 +227,8 @@ def main() -> int:
         message_read=0,
         message_typing_state=1,
     )
+    # Messages must be enabled at the community level, not only in the token.
+    api("groups.edit", token, group_id=group_id, messages=1)
     print("callback enabled:", url)
     return 0
 
