@@ -99,6 +99,47 @@ class MaxBotAdapter:
         payload = response.json()
         return payload if isinstance(payload, dict) else {}
 
+    def get_me(self) -> dict[str, Any]:
+        """Bot profile (GET /me)."""
+        if not self._token:
+            raise RuntimeError("MAX bot token is not configured")
+        with self._client() as client:
+            response = client.get(
+                f"{self._api_base}/me",
+                headers={"Authorization": self._token},
+            )
+        response.raise_for_status()
+        payload = response.json()
+        return payload if isinstance(payload, dict) else {}
+
+    def get_subscriptions(self) -> list[dict[str, Any]]:
+        """Current webhook subscriptions (GET /subscriptions)."""
+        if not self._token:
+            raise RuntimeError("MAX bot token is not configured")
+        with self._client() as client:
+            response = client.get(
+                f"{self._api_base}/subscriptions",
+                headers={"Authorization": self._token},
+            )
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, dict):
+            items = payload.get("subscriptions")
+            return items if isinstance(items, list) else []
+        return payload if isinstance(payload, list) else []
+
+    def delete_subscription(self, url: str) -> bool:
+        """Remove one webhook subscription (DELETE /subscriptions?url=...)."""
+        if not self._token:
+            return False
+        with self._client() as client:
+            response = client.delete(
+                f"{self._api_base}/subscriptions",
+                headers={"Authorization": self._token},
+                params={"url": url},
+            )
+        return response.status_code == 200
+
     def set_webhook(self, url: str, secret: str, *, update_types: list[str] | None = None) -> bool:
         if not self._token:
             return False

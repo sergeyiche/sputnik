@@ -139,6 +139,48 @@ tenant_channels (
 - Каждый бот проходит модерацию до 48 часов; настройки на это время заморожены.
 - Вебхук настраивается per-account: `set_webhook(url, secret)`; секрет хранится в аккаунте.
 
+### Вебхук MAX
+
+Вебхук — это канал, по которому MAX доставляет входящие события (сообщения, `bot_started`, остановку диалога) в наш API. Исходящие ответы идут по токену бота и в вебхуке не нуждаются. В production MAX требует именно вебхук; Long Polling допускается только для разработки.
+
+В интерфейсе «MAX для бизнеса» настроек вебхука нет. Подписка создаётся через Bot API:
+
+```bash
+curl -X POST "https://platform-api2.max.ru/subscriptions" \
+  -H "Authorization: <токен бота>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://spootnik.online/v1/care/webhooks/max-help/max",
+    "update_types": ["message_created", "bot_started", "bot_stopped", "dialog_removed", "dialog_muted"],
+    "secret": "<HELP_MAX_WEBHOOK_SECRET>"
+  }'
+```
+
+Правила MAX:
+
+- endpoint — только HTTPS на порту 443, сертификат доверенного УЦ (самоподписанные не подходят);
+- один endpoint нельзя подключить к нескольким ботам: у help и parkinson URL разные;
+- MAX проверяет заголовок `X-Max-Bot-Api-Secret`, если при создании подписки указан `secret`;
+- endpoint должен отвечать `200` за 30 секунд; иначе MAX повторяет доставку и через 8 часов отписывается.
+
+URL по аккаунтам:
+
+- help: `https://spootnik.online/v1/care/webhooks/max-help/max`
+- parkinson: `https://spootnik.online/v1/care/webhooks/max-parkinson/max`
+
+Утилита: `scripts/max_setup.py` (читает токен и секрет из `env:HELP_MAX`, URL по умолчанию — help):
+
+```bash
+.venv/bin/python scripts/max_setup.py info --account max-help
+.venv/bin/python scripts/max_setup.py subscriptions --account max-help
+.venv/bin/python scripts/max_setup.py set --account max-help --dry-run
+.venv/bin/python scripts/max_setup.py set --account max-help
+```
+
+**Не запускайте `set` до выкладки прод-роута**: MAX начнёт слать события на ещё не готовый endpoint и через 8 часов отпишется.
+
+Для parkinson вебхук сейчас не настроен, потому что его MAX-аккаунт в `mode=mock`; живой канал фонда — только VK. Если MAX фонда станет live, ему нужна отдельная подписка на `/max-parkinson/max`.
+
 Текущее состояние:
 
 - `MAX_CHAT_BOT_ID=@se15283646_bot` — судя по префиксу `se`, профиль самозанятого, лимит **2 бота**. Если так, help + текущий бот фонда займут оба слота; третий MAX-бот не появится до профиля организации или профиля тенанта.
@@ -218,7 +260,7 @@ MAX и VK для тенантов — Premium. Проверка права — �
 
 # help: новый MAX-бот, токен пока в .secrets/max-help.env, режим mock
 .venv/bin/python scripts/seed_channels.py --tenant help --providers max \
-    --max-key max-help --max-credentials-ref .secrets/max-help.env --mode mock --enable-care
+    --max-key max-help --max-credentials-ref env:HELP_MAX --mode mock --enable-care
 
 # проверить план без записи
 .venv/bin/python scripts/seed_channels.py --tenant help --providers max --dry-run

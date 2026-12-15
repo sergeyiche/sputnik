@@ -10,9 +10,9 @@ Examples:
     # parkinson: current env MAX bot and the fondparkinson VK community
     .venv/bin/python scripts/seed_channels.py --tenant parkinson --backfill
 
-    # help: a new MAX bot whose token is in .secrets/max-help.env, keep it mock
+    # help: token/username are in .env as HELP_MAX_BOT_TOKEN / HELP_MAX_BOT_USERNAME
     .venv/bin/python scripts/seed_channels.py --tenant help --providers max \
-        --max-key max-help --max-credentials-ref .secrets/max-help.env --mode mock
+        --max-key max-help --max-credentials-ref env:HELP_MAX --mode mock
 
 Run with ``--dry-run`` first to see the plan.
 """
@@ -20,6 +20,7 @@ Run with ``--dry-run`` first to see the plan.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -53,6 +54,11 @@ def _credential_value(ref: str, key: str) -> str:
     if not path.is_absolute():
         path = ROOT / path
     return read_credentials_file(path).get(key, "")
+
+
+def _tenant_env(tenant_slug: str, provider: str, suffix: str) -> str:
+    """Optional tenant-scoped env hint, e.g. HELP_MAX_BOT_USERNAME."""
+    return os.getenv(f"{tenant_slug.upper()}_{provider.upper()}_{suffix}", "").strip()
 
 
 def main() -> int:
@@ -98,6 +104,7 @@ def main() -> int:
             address = (
                 args.max_address
                 or _credential_value(credentials_ref, "bot_username")
+                or _tenant_env(tenant.slug, "max", "BOT_USERNAME")
                 or (settings.max_bot_username if credentials_ref == "env:MAX" else "")
             )
             config = {"bot_username": address}
@@ -105,10 +112,15 @@ def main() -> int:
             address = (
                 args.vk_address
                 or _credential_value(credentials_ref, "community_name")
+                or _tenant_env(tenant.slug, "vk", "COMMUNITY_NAME")
                 or (settings.vk_community_name if credentials_ref == "env:VK" else "")
             )
             config = {
-                "group_id": _credential_value(credentials_ref, "group_id") or settings.vk_group_id,
+                "group_id": (
+                    _credential_value(credentials_ref, "group_id")
+                    or _tenant_env(tenant.slug, "vk", "GROUP_ID")
+                    or settings.vk_group_id
+                ),
                 "community_name": address,
             }
         print(
