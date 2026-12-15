@@ -349,6 +349,16 @@ MAX и VK для тенантов — Premium. Проверка права — �
 
 По тому же чек-листу, когда появится Premium/профиль.
 
+### Автоматический bootstrap при старте
+
+`apps/api/app/bootstrap.py` выполняется в `lifespan` до запуска воркеров:
+
+- если задан `CARE_LEGACY_TENANT_SLUG` или старый `CARE_DEFAULT_TENANT_SLUG` (`parkinson`), создаёт legacy-аккаунты MAX/VK из глобальных `MAX_*`/`VK_*` и бэкфиллит `account_id`;
+- при `CARE_CHANNELS_BOOTSTRAP=true` дополнительно регистрирует help-аккаунты MAX/VK из `HELP_MAX_*`/`HELP_VK_*`, создаёт help `care_settings` и навык «Подключение Спутника», если их ещё нет;
+- существующие аккаунты и настройки не перезаписывает.
+
+Это нужно, чтобы при первом деплое dedicated-модели старые live-каналы не остались без аккаунтов. После миграции `CARE_LEGACY_TENANT_SLUG`/`CARE_DEFAULT_TENANT_SLUG` можно убрать.
+
 ### Команды (текущий этап)
 
 ```bash

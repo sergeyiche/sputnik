@@ -57,6 +57,13 @@ class CareStore:
 
     # -- settings ---------------------------------------------------------
 
+    def has_settings(self, tenant_id: int) -> bool:
+        with self._lock, self._session() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM care_settings WHERE tenant_id = ?", (tenant_id,)
+            ).fetchone()
+        return row is not None
+
     def settings_for(self, tenant_id: int) -> CareSettings:
         with self._lock, self._session() as conn:
             row = conn.execute("SELECT * FROM care_settings WHERE tenant_id = ?", (tenant_id,)).fetchone()

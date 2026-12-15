@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -15,6 +16,8 @@ from apps.api.app.api.routes import admin, care, chat, gigachat, health, knowled
 from apps.api.app.config import settings
 from apps.api.app.host_middleware import PlatformHostMiddleware
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -24,6 +27,13 @@ async def lifespan(_app: FastAPI):
     email_stop = None
     max_tasks: list[asyncio.Task] = []
     max_stop = None
+    if settings.care_enabled:
+        try:
+            from apps.api.app.bootstrap import bootstrap_channel_accounts
+
+            bootstrap_channel_accounts()
+        except Exception:  # noqa: BLE001 - log and keep the existing channels running
+            logger.exception("channel bootstrap failed")
     if settings.care_enabled and settings.max_mode == "polling":
         from apps.api.app.deps import get_care_store
         from packages.care.max_polling import run_max_polling

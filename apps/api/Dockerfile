@@ -30,8 +30,7 @@ COPY packages /app/packages
 COPY config /app/config
 COPY data/knowledge /app/data/knowledge
 COPY data/knowledge_sources /app/data/knowledge_sources
-COPY scripts/docker-entrypoint.sh /app/scripts/docker-entrypoint.sh
-COPY scripts/setup-gigachat-certs.sh /app/scripts/setup-gigachat-certs.sh
+COPY scripts /app/scripts
 
 RUN chmod +x /app/scripts/docker-entrypoint.sh /app/scripts/setup-gigachat-certs.sh \
     && mkdir -p /app/data/chroma /app/data/knowledge /app/data/knowledge_sources /app/.cache
