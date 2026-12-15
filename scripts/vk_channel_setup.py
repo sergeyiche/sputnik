@@ -191,8 +191,18 @@ def main() -> int:
 
     servers = api("groups.getCallbackServers", token, group_id=group_id).get("items", [])
     existing = next((item for item in servers if item.get("url") == url), None)
-    if existing is None and len(servers) == 1:
+    if existing is None:
         # Migrate the old shared /webhooks/vk server to the per-account URL.
+        # Other callback servers (e.g. a Yandex Function) are left untouched.
+        existing = next(
+            (
+                item
+                for item in servers
+                if str(item.get("url", "")).rstrip("/").endswith("/v1/care/webhooks/vk")
+            ),
+            None,
+        )
+    if existing is None and len(servers) == 1:
         existing = servers[0]
     if existing:
         server_id = existing["id"]
