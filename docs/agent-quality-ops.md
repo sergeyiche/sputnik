@@ -300,8 +300,8 @@ created_by, created_at, approved_by, applied_at
 |---|---|
 | `schema_version` | версия схемы bundle |
 | `kind` | `quality_bundle` |
-| `bundle_id` | стабильный id снимка; вычисляется из `trace_id` + `trace.sha256` + выбранной конфигурации |
-| `created_at` | когда собран снимок |
+| `bundle_id` | стабильный id снимка; вычисляется из `trace.sha256` + tenant/session/message + версии схемы |
+| `created_at` | время исходного ответа/трейса (снимок воспроизводим без дрейфа) |
 | `tenant` | id/slug тенанта |
 | `source` | session/message/trace id, канал, время, URL |
 | `question`, `answer` | текст вопроса и финальный/сырой ответ |
@@ -314,7 +314,7 @@ created_by, created_at, approved_by, applied_at
 | `limits` | `{truncated, truncated_fields[], bytes}` |
 | `related` | похожие инциденты/кейсы (сводка, не полные данные) |
 
-`effective_config` важен потому, что одного текста ответа мало: нужно знать, какая версия промпта, какие навыки (включая их hash/содержимое), какой `index_id` и какая модель работали.
+`effective_config` важен потому, что одного текста ответа мало: нужно знать, какая версия промпта, какие навыки сработали, какой `index_id` и какая модель работали. Полный текст системного промпта и навыков уже лежит в `trace.data.prompt.system`; в `effective_config.skills` — метаданные сработавших навыков (в текущем трейсе — name/title/type/score/sticky).
 
 `signals` — вычисляемая подсказка, а не истина. Она ускоряет triage, но агент обязан проверить её по трейсу. Для детектора отказа провайдера и дозировки сигнал должен иметь `rules_version`, чтобы изменение правил было заметно.
 
@@ -325,7 +325,7 @@ created_by, created_at, approved_by, applied_at
   - `message_exists`, `message_role`, `message_created_at`;
   - `hint`: что проверить (включена ли трассировка, старый ответ, прямой ответ без LLM, файл удалён retention).
 - Нельзя отдавать «реконструкцию» текущего промпта как будто это снимок на момент ответа.
-- Bundle с `trace.available=false` может содержать только метаданные сообщения и явно помеченный `trace_available=false`; агент обязан остановиться и не строить вывод о промпте.
+- API не возвращает bundle без трейса: ответ `404 TRACE_NOT_AVAILABLE` с метаданными сообщения. Поле `trace.available` в схеме оставлено для совместимости; агент обязан остановиться и не строить вывод о промпте.
 
 ### 4.4. Приватность
 
@@ -392,7 +392,7 @@ Bundle содержит ПДн и полный промпт. Поэтому:
 
 | Метод | Путь | Scope | Назначение |
 |---|---|---|---|
-| POST | `/v1/agent/resolve` | read | ссылка/ids → tenant + session + message + trace status |
+| POST | `/v1/agent/resolve` | read | ссылка/ids → tenant + session + message + trace status; ссылка только на сессию возвращает кандидатов-ответов |
 | GET | `/v1/agent/answers/{session_id}/{message_id}/bundle` | read | Evidence Bundle |
 | GET | `/v1/agent/incidents` | read | список инцидентов с фильтрами |
 | GET | `/v1/agent/incidents/{id}` | read | инцидент |
@@ -451,9 +451,12 @@ Content-Type: application/json
   "message_id": 1881,
   "message_role": "assistant",
   "trace_available": true,
-  "bundle_url": "/v1/agent/answers/…/1881/bundle"
+  "bundle_url": "/v1/agent/answers/…/1881/bundle",
+  "selection": "message"
 }
 ```
+
+Если передан только `session` без `trace`/`message_id`, `resolve` возвращает `selection: "session_candidates"`, `message_id: null` и список `assistant_messages` с `message_id`, временем, каналом, коротким preview и `trace_available`; `latest_assistant_message_id` помогает выбрать последний ответ, но агент не должен угадывать без описания жалобы. Если у grant есть `message_id`, сессионная ссылка сама разрешается в это сообщение.
 
 **bundle**
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -72,12 +74,15 @@ def require_agent_object(
     message_id: int | None = None,
     incident_id: str | None = None,
     channel: str | None = None,
+    keys: Iterable[str] | None = None,
 ) -> None:
     """Enforce optional object constraints on a specific-answer endpoint.
 
-    Routes call this only after they have resolved the object.  A mismatch is a
-    404: it must not reveal whether the object exists for another tenant or
-    outside the grant.
+    Routes can verify fields in stages: first session/message, then the channel
+    discovered from the transcript.  Every constrained field must eventually be
+    passed to a check; a value of ``None`` means "not allowed" for that field.
+    A mismatch is a 404: it must not reveal whether the object exists for
+    another tenant or outside the grant.
     """
     values = {
         "session_id": session_id,
@@ -85,9 +90,13 @@ def require_agent_object(
         "incident_id": incident_id,
         "channel": channel,
     }
-    for key, value in values.items():
+    selected = set(values) if keys is None else set(keys)
+    unknown = selected - set(values)
+    if unknown:
+        raise ValueError("Неизвестные ограничения: " + ", ".join(sorted(unknown)))
+    for key in selected:
         constrained = grant.constraints.get(key)
-        if constrained is not None and constrained != value:
+        if constrained is not None and constrained != values[key]:
             raise AgentApiError(
                 status_code=404,
                 code="OBJECT_NOT_ALLOWED",

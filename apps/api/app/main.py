@@ -14,7 +14,7 @@ from apps.api.app.logging_config import configure_logging
 
 configure_logging()
 
-from apps.api.app.api.routes import admin, agent, care, chat, gigachat, health, knowledge, platform, suggestions, widget
+from apps.api.app.api.routes import admin, agent, care, chat, gigachat, health, knowledge, platform, quality, suggestions, widget
 from apps.api.app.config import settings
 from apps.api.app.host_middleware import PlatformHostMiddleware
 
@@ -109,6 +109,7 @@ app.include_router(suggestions.router)
 app.include_router(admin.router)
 app.include_router(agent.admin_router)
 app.include_router(agent.agent_router)
+app.include_router(quality.router)
 app.include_router(platform.router)
 app.include_router(widget.router)
 

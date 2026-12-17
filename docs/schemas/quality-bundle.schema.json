@@ -126,13 +126,16 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "name", "content_hash"],
+            "required": ["name"],
             "properties": {
-              "id": {"type": "string"},
               "name": {"type": "string"},
+              "title": {"type": ["string", "null"]},
+              "type": {"type": ["string", "null"]},
+              "score": {"type": ["number", "null"]},
+              "sticky": {"type": ["boolean", "null"]},
+              "id": {"type": ["string", "null"]},
               "version_id": {"type": ["string", "null"]},
-              "content_hash": {"type": "string"},
-              "matched": {"type": "boolean"}
+              "content_hash": {"type": ["string", "null"]}
             }
           }
         },
