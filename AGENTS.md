@@ -35,6 +35,14 @@ pytest                        # тесты (tests/unit, tests/functional)
 
 Любое изменение, которое претендует на «стало лучше», подтверждается прогоном на стенде.
 
+## Агентный разбор качества
+
+- контракт платформы: `docs/agent-quality-ops.md` (инцидент, bundle, eval, proposal, доступ);
+- плейбук DSH: `docs/agents/quality-incident.md`;
+- схема bundle: `docs/schemas/quality-bundle.schema.json`.
+
+Агент разбирает инцидент по плейбуку: ссылка → bundle → triage → кейс и baseline → минимальный фикс → eval до/после → proposal. Активация и одобрение остаются за человеком; прод-БД и человеческий support-cookie агенту недоступны.
+
 ## Процесс работы
 
 Задачи — в Paperclip: https://crew.sputnik-orbita.ru

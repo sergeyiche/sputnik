@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spootnik.local/schemas/quality_bundle.json",
+  "title": "Спутник. Evidence Bundle ответа",
+  "description": "Неизменяемый снимок ответа ассистента для агентного разбора качества. trace.data — исходный answer_trace, проверяемый отдельной схемой packages/rag/trace_schema.json; bundle не является новым источником фактов.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "kind",
+    "bundle_id",
+    "created_at",
+    "tenant",
+    "source",
+    "question",
+    "answer",
+    "trace",
+    "effective_config",
+    "signals",
+    "chunks",
+    "sources",
+    "eval_coverage",
+    "limits"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "kind": {"const": "quality_bundle"},
+    "bundle_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Стабильный id снимка. Не должен меняться при повторной выдаче того же трейса."
+    },
+    "created_at": {"type": "string", "format": "date-time"},
+    "incident_id": {"type": ["string", "null"]},
+    "tenant": {
+      "type": "object",
+      "required": ["id", "slug"],
+      "properties": {
+        "id": {"type": ["integer", "null"]},
+        "slug": {"type": "string", "minLength": 1},
+        "name": {"type": "string"}
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["session_id", "message_id", "channel", "trace_available"],
+      "properties": {
+        "session_id": {"type": "string", "minLength": 1},
+        "message_id": {"type": "integer", "minimum": 1},
+        "trace_id": {"type": ["string", "null"]},
+        "channel": {"type": "string", "minLength": 1},
+        "message_role": {"type": "string"},
+        "message_created_at": {"type": ["string", "null"]},
+        "trace_available": {"type": "boolean"},
+        "trace_unavailable_reason": {"type": "string"}
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "message_id": {"type": ["integer", "null"]},
+        "text": {"type": "string"},
+        "created_at": {"type": ["string", "null"]}
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "message_id": {"type": "integer"},
+        "text": {"type": "string"},
+        "raw_text": {"type": "string"},
+        "llm_called": {"type": "boolean"},
+        "status": {"type": "string"},
+        "created_at": {"type": ["string", "null"]}
+      }
+    },
+    "trace": {
+      "type": "object",
+      "required": ["available", "trace_id", "schema_version", "sha256", "storage_ref", "data"],
+      "properties": {
+        "available": {"type": "boolean"},
+        "trace_id": {"type": ["string", "null"]},
+        "schema_version": {"type": ["integer", "null"]},
+        "sha256": {"type": ["string", "null"]},
+        "storage_ref": {"type": ["string", "null"]},
+        "data": {
+          "type": ["object", "null"],
+          "description": "Полный answer_trace. Структура проверяется packages/rag/trace_schema.json."
+        }
+      }
+    },
+    "effective_config": {
+      "type": "object",
+      "required": ["app", "index", "prompt", "skills", "model", "route"],
+      "properties": {
+        "app": {
+          "type": "object",
+          "required": ["commit"],
+          "properties": {
+            "commit": {"type": "string"},
+            "version": {"type": ["string", "null"]},
+            "image_digest": {"type": ["string", "null"]}
+          }
+        },
+        "index": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": ["string", "null"]},
+            "collection": {"type": ["string", "null"]},
+            "created_at": {"type": ["string", "null"]}
+          }
+        },
+        "prompt": {
+          "type": "object",
+          "required": ["mode"],
+          "properties": {
+            "mode": {"type": ["string", "null"]},
+            "version_id": {"type": ["string", "null"]},
+            "version_created_at": {"type": ["string", "null"]},
+            "hash": {"type": ["string", "null"]}
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "content_hash"],
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "version_id": {"type": ["string", "null"]},
+              "content_hash": {"type": "string"},
+              "matched": {"type": "boolean"}
+            }
+          }
+        },
+        "model": {
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "provider": {"type": ["string", "null"]},
+            "name": {"type": "string"},
+            "params": {"type": "object"}
+          }
+        },
+        "retrieval": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string"},
+            "top_k": {"type": ["integer", "null"]},
+            "max_distance": {"type": ["number", "null"]},
+            "boost_sources": {
+              "type": "array",
+              "items": {"type": "string"}
+            }
+          }
+        },
+        "route": {
+          "type": "object",
+          "required": ["entrypoint", "branch", "skills_applied", "llm_called"],
+          "properties": {
+            "entrypoint": {"type": "string"},
+            "branch": {"type": ["string", "null"]},
+            "channel": {"type": ["string", "null"]},
+            "skills_applied": {"type": "boolean"},
+            "llm_called": {"type": "boolean"},
+            "service": {"type": "string"}
+          }
+        }
+      }
+    },
+    "signals": {
+      "type": "object",
+      "required": ["rules_version", "llm_called", "skills_applied", "empty_input"],
+      "properties": {
+        "rules_version": {"type": "string"},
+        "llm_called": {"type": "boolean"},
+        "skills_applied": {"type": "boolean"},
+        "empty_input": {"type": "boolean"},
+        "citations_in_answer": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "citations_in_trace": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "citations_delivered": {
+          "type": "array",
+          "items": {"type": "integer"}
+        },
+        "provider_refusal_suspected": {"type": "boolean"},
+        "safety_hits": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "chunks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "content"],
+        "properties": {
+          "source": {"type": "string"},
+          "chunk_index": {"type": ["integer", "null"]},
+          "score": {"type": ["number", "null"]},
+          "in_context": {"type": ["boolean", "null"]},
+          "cited": {"type": ["boolean", "null"]},
+          "content": {"type": "string"},
+          "sha256": {"type": "string"}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": ["string", "null"]},
+          "url": {"type": ["string", "null"]},
+          "document": {"type": ["string", "null"]},
+          "available": {"type": ["boolean", "null"]}
+        }
+      }
+    },
+    "eval_coverage": {
+      "type": "object",
+      "required": ["case_ids", "gap"],
+      "properties": {
+        "case_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "matching_rule": {"type": ["string", "null"]},
+        "gap": {"type": "boolean"}
+      }
+    },
+    "limits": {
+      "type": "object",
+      "required": ["truncated", "truncated_fields", "bytes"],
+      "properties": {
+        "truncated": {"type": "boolean"},
+        "truncated_fields": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "related": {
+      "type": "object",
+      "properties": {
+        "incidents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "status"],
+            "properties": {
+              "id": {"type": "string"},
+              "status": {"type": "string"},
+              "title": {"type": "string"},
+              "same_code": {"type": "string"}
+            }
+          }
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}
