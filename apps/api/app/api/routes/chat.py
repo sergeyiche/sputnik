@@ -32,6 +32,7 @@ from apps.api.app.deps import (
 from packages.platform.context import scope_var, tenant_var
 from packages.dialogue.followup import fallback_standalone, is_followup, resolve_turn
 from packages.dialogue.followup_suggestions import choose_followup_suggestions, followup_mode
+from packages.dialogue.social import social_reply
 from packages.dialogue.memory import MEMORY_KEYS, MemoryFact, extract_facts, inject_memory_block
 from packages.dialogue.store import DialogueStore
 from packages.integrations.gigachat.auth import get_gigachat_auth_service
@@ -518,12 +519,32 @@ def _prepare_turn(
     raw_session_id: str | None,
     question: str,
     trace: TurnTrace | None = None,
+    *,
+    history: list[dict[str, str]] | None = None,
+    session_id: str | None = None,
+    topic: str | None = None,
+    store=None,
 ) -> PreparedTurn:
-    session_key = _clean_session_id(raw_session_id)
-    existing = dialogue.get(session_key, tenant_id=tenant_id) if session_key else None
-    history = [{"role": item.role, "content": item.content} for item in existing.messages] if existing else []
-    topic = existing.topic if existing else ""
-    session_id = existing.session_id if existing else (session_key or str(uuid.uuid4()))
+    """Resolve one turn: topic, skills, memory, slots and workflow.
+
+    ``history``/``session_id``/``topic`` allow channel transports (VK/MAX/email)
+    to reuse the same preparation path after they have already persisted the
+    inbound user message. Widget omits them and lets this function load state.
+    """
+    if history is None or session_id is None:
+        session_key = _clean_session_id(raw_session_id)
+        existing = dialogue.get(session_key, tenant_id=tenant_id) if session_key else None
+        if history is None:
+            history = (
+                [{"role": item.role, "content": item.content} for item in existing.messages]
+                if existing
+                else []
+            )
+        if session_id is None:
+            session_id = existing.session_id if existing else (session_key or str(uuid.uuid4()))
+        if topic is None:
+            topic = existing.topic if existing else ""
+    topic = topic or ""
 
     if trace is not None:
         trace.session["id"] = session_id
@@ -539,7 +560,7 @@ def _prepare_turn(
         _trace_prepared(trace, prepared, branch="suspicious", continuation=False, question=question)
         return prepared
 
-    store = get_platform_store()
+    store = store or get_platform_store()
     attention_on = is_attention_enabled(store, tenant_id)
     continuation = bool(attention_on and history and is_followup(question))
     if continuation:
@@ -572,22 +593,51 @@ def _prepare_turn(
         )
         _trace_prepared(trace, prepared, branch="workflow", continuation=continuation, question=question)
         return prepared
+    if workflow is None:
+        social = social_reply(question)
+        if social is not None:
+            prepared = PreparedTurn(
+                session_id=session_id,
+                history=history,
+                search_query=question.strip(),
+                new_topic=topic or question.strip(),
+                prompt_topic="",
+                prompt_meaning="",
+                direct_answer=social,
+            )
+            _trace_prepared(trace, prepared, branch="social", continuation=False, question=question)
+            return prepared
     answer_suffix = workflow.answer_suffix if workflow is not None else ""
 
     base_prompt = get_system_prompt_store().active_text()
     _trace_prompt_meta(trace)
-    skill_turn = apply_skills(
-        store=store,
-        router_factory=get_skill_router,
-        sticky=get_sticky_skills(),
-        tenant_id=tenant_id,
-        session_id=session_id,
-        question=question,
-        search_query=search_query,
-        base_prompt=base_prompt,
-        # New standalone question must not keep previous domain sticky.
-        reset_sticky=not continuation,
-    )
+    try:
+        skill_turn = apply_skills(
+            store=store,
+            router_factory=get_skill_router,
+            sticky=get_sticky_skills(),
+            tenant_id=tenant_id,
+            session_id=session_id,
+            question=question,
+            search_query=search_query,
+            base_prompt=base_prompt,
+            # New standalone question must not keep previous domain sticky.
+            reset_sticky=not continuation,
+        )
+    except Exception:
+        # Embedding provider can be unavailable. A plain RAG answer is better
+        # than a transport-level failure; keep the tenant prompt and no skills.
+        logging.getLogger("uvicorn.error").exception(
+            "Skill routing failed for tenant %s; continuing without skills", tenant_id
+        )
+        skill_turn = SkillTurn(
+            matched=[],
+            system_prompt=base_prompt,
+            search_query=search_query,
+            boost_sources=[],
+            boost_limit=1,
+            suggestions=(),
+        )
     skill_turn, memory_facts = _attach_memory_facts(
         dialogue,
         store=store,
@@ -817,7 +867,7 @@ def _execute_action(
         slots = action.payload.get("slots") or {}
         has_contact = any(
             str(slots.get(channel) or "").strip()
-            for channel in ("phone", "email", "max")
+            for channel in ("phone", "email", "max", "vk", "telegram")
         )
         if has_contact:
             try:

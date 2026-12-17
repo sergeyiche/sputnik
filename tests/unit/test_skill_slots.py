@@ -510,3 +510,15 @@ def test_doctor_specialist_with_region_alias(tmp_path: Path) -> None:
     )
     assert adjustment.direct_answer
     assert "Хатхе" in adjustment.direct_answer
+
+
+def test_colloquial_parkinsonologist_unknown_city_does_not_invent_doctors(tmp_path: Path) -> None:
+    _doctor_file(tmp_path)
+    matched = [MatchedSkill(skill=_find_doctor(), score=0.9)]
+    adjustment = plan_turn(
+        matched,
+        question="Паркинсологи в Пскове",
+        knowledge_dir=tmp_path,
+    )
+    assert adjustment.direct_answer is None
+    assert adjustment.clarification

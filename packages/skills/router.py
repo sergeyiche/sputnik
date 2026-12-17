@@ -21,12 +21,24 @@ FIND_DOCTOR_MATCH_ANY = (
     "доктор",
     "невролог",
     "паркинсонолог",
+    "паркинсолог",
+    "паркинсологи",
+    "паркинсонологи",
     "клиник",
     "список врачей",
     "контакты врача",
     "к кому из врачей",
     "где найти врача",
+    "консультац",
+    "обратиться к специалисту",
+    "специалист по бп",
+    "врач по бп",
 )
+
+# High-risk / high-boost skills must be activated by an explicit intent, not
+# only by a near-threshold embedding match. Without this, questions about the
+# disease itself pulled in the doctor directory and RLS instructions.
+EXPLICIT_ONLY_SKILLS = frozenset({"find-doctor", "rls", "urinary"})
 FIND_DOCTOR_AVOID_ANY = (
     "льгот",
     "юрид",
@@ -44,6 +56,7 @@ FIND_DOCTOR_AVOID_ANY = (
     "врачи при",
     "не нужен врач",
     "не нужен специалист",
+    "психолог",
 )
 
 
@@ -181,9 +194,19 @@ class SkillRouter:
 
         query_vec = self._embeddings.embed_query(question)
         lowered = question.casefold()
+        explicit_ids: set[int] = set()
+        for skill in domain:
+            if _avoid_any(skill, lowered):
+                continue
+            hints = _match_any(skill)
+            if hints and any(hint.casefold() in lowered for hint in hints):
+                explicit_ids.add(skill.id)
+
         scored: list[MatchedSkill] = []
         for skill in domain:
             if _avoid_any(skill, lowered):
+                continue
+            if skill.name in EXPLICIT_ONLY_SKILLS and skill.id not in explicit_ids:
                 continue
             example_vecs = cached.get(skill.id) or []
             if not example_vecs:
@@ -195,14 +218,11 @@ class SkillRouter:
         # Explicit intent beats a marginal embedding score. Without this,
         # «Какие врачи есть в Москве?» (≈0.850) falls just below the e5 threshold.
         matched_ids = {item.skill.id for item in scored}
-        explicit_ids: set[int] = set()
         for skill in domain:
             if _avoid_any(skill, lowered):
                 continue
-            hints = _match_any(skill)
-            if not hints or not any(hint.casefold() in lowered for hint in hints):
+            if skill.id not in explicit_ids:
                 continue
-            explicit_ids.add(skill.id)
             if skill.id not in matched_ids:
                 scored.append(MatchedSkill(skill=skill, score=self._threshold, sticky=False))
 
@@ -273,23 +293,25 @@ class SkillRouter:
 
 
 def _match_any(skill: Skill) -> tuple[str, ...]:
+    configured: tuple[str, ...] = ()
     if isinstance(skill.config, dict):
         raw = skill.config.get("match_any")
         if isinstance(raw, list):
-            return tuple(str(item).strip() for item in raw if str(item).strip())
+            configured = tuple(str(item).strip() for item in raw if str(item).strip())
+    # Tenant configs may predate newer colloquial stems. Merge the built-in
+    # doctor hints so "паркинсологи" and "консультация" work without a DB edit.
     if skill.skill_type == "domain" and skill.name == "find-doctor":
-        return FIND_DOCTOR_MATCH_ANY
-    return ()
+        return tuple(dict.fromkeys((*configured, *FIND_DOCTOR_MATCH_ANY)))
+    return configured
 
 
 def _avoid_any(skill: Skill, question: str) -> bool:
+    terms: tuple[str, ...] = ()
     if isinstance(skill.config, dict) and "avoid_any" in skill.config:
         raw = skill.config.get("avoid_any")
         terms = tuple(str(item).strip() for item in raw or [] if str(item).strip())
-    elif skill.skill_type == "domain" and skill.name == "find-doctor":
-        terms = FIND_DOCTOR_AVOID_ANY
-    else:
-        terms = ()
+    if skill.skill_type == "domain" and skill.name == "find-doctor":
+        terms = tuple(dict.fromkeys((*terms, *FIND_DOCTOR_AVOID_ANY)))
     return any(term.casefold() in question for term in terms)
 
 
@@ -311,6 +333,38 @@ def boost_documents(matched: list[MatchedSkill]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def _runtime_skill_body(skill: Skill) -> str:
+    """Patch known stale seed texts without rewriting admin-edited rows.
+
+    Existing tenants keep old skill bodies in SQLite. These narrow replacements
+    reconcile conflicts with the global safety/format policy on deploy.
+    """
+    body = (skill.body or "").strip()
+    if skill.name == "psiho-bp":
+        body = body.replace(
+            "Не ограничивайся одним вопросом — веди диалог.",
+            "Достаточно одного уместного вопроса.",
+        )
+    elif skill.name == "medications":
+        body = body.replace(
+            "Если спрашивают про конкретную дозу, а в контексте нет общей схемы — направь к врачу.",
+            "При вопросе о дозе, схеме, титрации, отмене или замене всегда направляй к врачу; "
+            "не называй числовые дозы и не давай схем даже при наличии их в контексте.",
+        )
+    elif skill.name == "eating-bp":
+        lines: list[str] = []
+        for line in body.splitlines():
+            if line.strip().startswith("- Каждый раз в диалоге о питании"):
+                lines.append(
+                    "- Ссылку на плейлист по питанию добавляет система; "
+                    "не дублируй её, если она уже есть."
+                )
+            else:
+                lines.append(line)
+        body = "\n".join(lines)
+    return body
+
+
 def merge_skill_instructions(base_prompt: str, matched: list[MatchedSkill]) -> str:
     active = [item for item in matched if item.skill.body.strip()]
     if not active:
@@ -324,7 +378,7 @@ def merge_skill_instructions(base_prompt: str, matched: list[MatchedSkill]) -> s
     for item in active:
         skill = item.skill
         blocks.append(f"### {skill.title}")
-        blocks.append(skill.body.strip())
+        blocks.append(_runtime_skill_body(skill))
         blocks.append("")
     return "\n".join(blocks).rstrip() + "\n"
 

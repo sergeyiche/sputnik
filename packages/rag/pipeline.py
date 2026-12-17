@@ -21,10 +21,14 @@ from packages.rag.prompts import (
     strip_trailing_disclaimer,
 )
 from packages.rag.trace import TurnTrace
+from packages.security.answer_guard import append_nutrition_link, guard_answer, is_medication_question
 from packages.security.disclaimer import (
     CRISIS_ANSWER,
+    EMPTY_INPUT_ANSWER,
     MEDICAL_DISCLAIMER,
+    PROVIDER_REFUSAL_ANSWER,
     is_crisis_query,
+    is_provider_refusal,
     is_suspicious_query,
 )
 
@@ -448,6 +452,22 @@ class RAGPipeline:
         started = time.perf_counter()
         if trace is not None:
             trace.model = self.model_info()
+        if not (question or "").strip():
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=EMPTY_INPUT_ANSWER,
+                    llm_called=False,
+                    reason="empty_input",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
+            return RAGResponse(
+                answer=EMPTY_INPUT_ANSWER,
+                sources=[],
+                chunks_used=0,
+                skills=skills or [],
+                trace=trace,
+            )
         if is_suspicious_query(question):
             if trace is not None:
                 trace.set_result(
@@ -505,8 +525,49 @@ class RAGPipeline:
         response = self._llm.invoke(messages)
         latency_ms = int((time.perf_counter() - llm_started) * 1000)
         raw_answer = response.content if isinstance(response.content, str) else str(response.content)
-        answer_text, sources = self._finalize_answer(raw_answer, chunks, trace=trace)
         tokens_in, tokens_out = _token_usage(response)
+        if is_provider_refusal(raw_answer):
+            answer_text, sources = PROVIDER_REFUSAL_ANSWER, []
+            if trace is not None:
+                trace.set_result(
+                    status="provider_refusal",
+                    answer=answer_text,
+                    raw_answer=raw_answer,
+                    llm_called=True,
+                    reason="provider_refusal",
+                    sources=sources,
+                    citations={"raw": [], "valid": [], "removed": [], "hidden": []},
+                    tokens_in=tokens_in,
+                    tokens_out=tokens_out,
+                    latency_ms=latency_ms,
+                )
+            return RAGResponse(
+                answer=answer_text,
+                sources=sources,
+                chunks_used=len(chunks),
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                skills=skills or [],
+                trace=trace,
+            )
+        answer_text, sources = self._finalize_answer(raw_answer, chunks, trace=trace)
+        guarded_answer, guard = guard_answer(question, answer_text)
+        guard_reason = None
+        if guard:
+            answer_text = guarded_answer
+            sources = []
+            guard_reason = f"guard_{guard}"
+            if trace is not None:
+                trace.result["citations"] = {
+                    "raw": [],
+                    "valid": [],
+                    "removed": [],
+                    "hidden": [],
+                }
+        else:
+            answer_text, nutrition_added = append_nutrition_link(answer_text, question, skills)
+            if nutrition_added:
+                guard_reason = "nutrition_link_appended"
 
         if trace is not None:
             trace.set_result(
@@ -514,6 +575,7 @@ class RAGPipeline:
                 answer=answer_text,
                 raw_answer=raw_answer,
                 llm_called=True,
+                reason=guard_reason,
                 sources=sources,
                 citations=trace.result.get("citations"),
                 tokens_in=tokens_in,
@@ -554,6 +616,17 @@ class RAGPipeline:
         started = time.perf_counter()
         if trace is not None:
             trace.model = self.model_info()
+        if not (question or "").strip():
+            if trace is not None:
+                trace.set_result(
+                    status="direct",
+                    answer=EMPTY_INPUT_ANSWER,
+                    llm_called=False,
+                    reason="empty_input",
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
+            yield EMPTY_INPUT_ANSWER
+            return
         if is_suspicious_query(question):
             if trace is not None:
                 trace.set_result(
@@ -598,9 +671,70 @@ class RAGPipeline:
             trace=trace,
         )
 
+        # Medication answers are buffered: a dose/titration phrase can appear
+        # anywhere, so it must be guarded before the first token is shown.
+        if is_medication_question(question):
+            full_text = ""
+            usage = None
+            first_token_ms = None
+            async for token in self._llm.astream(messages):
+                current_usage = _usage_from_chunk(token)
+                if current_usage is not None:
+                    usage = current_usage
+                if token.content:
+                    if first_token_ms is None:
+                        first_token_ms = int((time.perf_counter() - started) * 1000)
+                    text = token.content if isinstance(token.content, str) else str(token.content)
+                    full_text += text
+            if is_provider_refusal(full_text):
+                answer_text, sources = PROVIDER_REFUSAL_ANSWER, []
+                status = "provider_refusal"
+                reason = "provider_refusal"
+            else:
+                answer_text, sources = self._finalize_answer(full_text, chunks, trace=trace)
+                answered, guard = guard_answer(question, answer_text)
+                if guard:
+                    answer_text, sources = answered, []
+                    reason = f"guard_{guard}"
+                    if trace is not None:
+                        trace.result["citations"] = {
+                            "raw": [],
+                            "valid": [],
+                            "removed": [],
+                            "hidden": [],
+                        }
+                else:
+                    answer_text, nutrition_added = append_nutrition_link(
+                        answer_text, question, skills
+                    )
+                    reason = "nutrition_link_appended" if nutrition_added else None
+                status = "ok"
+            if suffix and status != "provider_refusal":
+                answer_text = f"{answer_text.rstrip()}\n\n{suffix.strip()}"
+            if trace is not None:
+                trace.set_result(
+                    status=status,
+                    answer=answer_text,
+                    raw_answer=full_text,
+                    llm_called=True,
+                    reason=reason,
+                    sources=sources,
+                    citations=trace.result.get("citations"),
+                    tokens_in=usage[0] if usage else None,
+                    tokens_out=usage[1] if usage else None,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                    first_token_ms=first_token_ms,
+                )
+            yield answer_text
+            yield {"sources": sources, "skills": skills or []}
+            return
+
         full_text = ""
         first_token_ms: int | None = None
         usage: tuple[int, int] | None = None
+        probe = ""
+        streaming_started = False
+        refusal = False
         async for token in self._llm.astream(messages):
             current_usage = _usage_from_chunk(token)
             if current_usage is not None:
@@ -610,7 +744,39 @@ class RAGPipeline:
                     first_token_ms = int((time.perf_counter() - started) * 1000)
                 text = token.content if isinstance(token.content, str) else str(token.content)
                 full_text += text
-                yield text
+                if not streaming_started:
+                    probe += text
+                    if is_provider_refusal(probe):
+                        refusal = True
+                        break
+                    if len(probe) >= 160:
+                        streaming_started = True
+                        yield probe
+                        probe = ""
+                else:
+                    yield text
+        if refusal:
+            raw_refusal = full_text
+            full_text = PROVIDER_REFUSAL_ANSWER
+            if trace is not None:
+                trace.set_result(
+                    status="provider_refusal",
+                    answer=full_text,
+                    raw_answer=raw_refusal,
+                    llm_called=True,
+                    reason="provider_refusal",
+                    sources=[],
+                    citations={"raw": [], "valid": [], "removed": [], "hidden": []},
+                    tokens_in=usage[0] if usage else None,
+                    tokens_out=usage[1] if usage else None,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                    first_token_ms=first_token_ms,
+                )
+            yield full_text
+            yield {"sources": [], "skills": skills or []}
+            return
+        if probe and not streaming_started:
+            yield probe
 
         suffix = (suffix or "").strip()
         if suffix:
@@ -618,12 +784,17 @@ class RAGPipeline:
             full_text += addition
             yield addition
         _, sources = self._finalize_answer(full_text, chunks, trace=trace)
+        before_link = full_text
+        full_text, nutrition_added = append_nutrition_link(full_text, question, skills)
+        if nutrition_added:
+            yield full_text[len(before_link):]
         if trace is not None:
             trace.set_result(
                 status="ok",
                 answer=full_text,
                 raw_answer=full_text,
                 llm_called=True,
+                reason="nutrition_link_appended" if nutrition_added else None,
                 sources=sources,
                 citations=trace.result.get("citations"),
                 tokens_in=usage[0] if usage else None,

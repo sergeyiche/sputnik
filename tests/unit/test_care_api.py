@@ -139,6 +139,186 @@ def test_mock_max_binding_and_inbound_message(care_client) -> None:
     assert loaded.messages[-2].role == "user"
 
 
+def test_max_empty_message_does_not_reach_rag(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Adapter:
+        def send_text(self, external_id, text, **kwargs):
+            from uuid import uuid4
+
+            from packages.messaging.base import SendResult
+
+            return SendResult.sent(f"mid-empty-{uuid4().hex}")
+
+    monkeypatch.setattr(care_module, "max_adapter_for", lambda account: _Adapter())
+
+    def _must_not_call_rag():
+        raise AssertionError("empty input must not reach RAG")
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", _must_not_call_rag)
+
+    started = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={
+            "token": care.create_link_token(
+                tenant_id=tenant.id,
+                profile_id=care.create_profile(tenant.id, name="Анна").id,
+                channel="max",
+                session_id="sess-care-empty-1",
+            ),
+            "chat_id": "chat-empty-1",
+            "user_id": "user-empty-1",
+        },
+    )
+    assert started.status_code == 200, started.text
+    thread = care.thread_by_external_any(channel="max", external_id="user-empty-1")
+    assert thread is not None
+
+    answer_id = care_module._answer_max(thread, "", dialogue, care)
+    assert answer_id is not None
+    loaded = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    assert "не увидел текста" in loaded.messages[-1].content
+
+
+def test_max_answer_gets_plain_source_link_and_stores_sources(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+    from packages.rag.pipeline import RAGResponse
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Rag:
+        def query(self, question, history=None, **kwargs):
+            return RAGResponse(
+                answer="Дистония — это выкручивание конечности.",
+                sources=[
+                    {
+                        "index": 1,
+                        "title": "Питание",
+                        "url": "/v1/knowledge/sources/Питание.pdf",
+                    }
+                ],
+                chunks_used=1,
+            )
+
+    class _Adapter:
+        def send_text(self, external_id, text, **kwargs):
+            from uuid import uuid4
+
+            from packages.messaging.base import SendResult
+
+            return SendResult.sent(f"mid-source-{uuid4().hex}")
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", lambda: _Rag())
+    monkeypatch.setattr(care_module, "max_adapter_for", lambda account: _Adapter())
+
+    started = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={
+            "token": care.create_link_token(
+                tenant_id=tenant.id,
+                profile_id=care.create_profile(tenant.id, name="Анна").id,
+                channel="max",
+                session_id="sess-care-source-1",
+            ),
+            "chat_id": "chat-source-1",
+            "user_id": "user-source-1",
+        },
+    )
+    assert started.status_code == 200, started.text
+    thread = care.thread_by_external_any(channel="max", external_id="user-source-1")
+    assert thread is not None
+
+    answer_id = care_module._answer_max(thread, "Что такое дистония?", dialogue, care)
+    assert answer_id is not None
+    loaded = dialogue.get(thread.dialogue_session_id, tenant_id=tenant.id)
+    assert loaded is not None
+    final = loaded.messages[-1]
+    assert "Материалы по теме" in final.content
+    assert "https://acme.spootnik.ru/v1/knowledge/sources/" in final.content
+    assert final.sources
+
+
+def test_max_answer_applies_skills_like_widget(care_client, monkeypatch) -> None:
+    from apps.api.app.api.routes import care as care_module
+    from apps.api.app.api.routes import chat as chat_module
+    from packages.rag import trace_cache
+    from packages.rag.pipeline import RAGResponse
+    from packages.skills.models import MatchedSkill, Skill
+    from packages.skills.runtime import SkillTurn
+
+    client, _, tenant, dialogue, care = care_client
+
+    class _Rag:
+        def query(self, question, history=None, **kwargs):
+            return RAGResponse(answer="Ответ с навыком.", sources=[], chunks_used=1)
+
+    monkeypatch.setattr(care_module, "get_rag_pipeline", lambda: _Rag())
+    skill = Skill(
+        id=1,
+        tenant_id=tenant.id,
+        name="eating-bp",
+        title="Питание",
+        skill_type="context",
+        activation="always",
+        description="Питание",
+        body="Правила питания",
+        priority=85,
+        sticky_turns=0,
+        enabled=True,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "apply_skills",
+        lambda **kwargs: SkillTurn(
+            matched=[MatchedSkill(skill=skill, score=1.0)],
+            system_prompt="Промпт с навыком питания",
+            search_query=kwargs["search_query"],
+            boost_sources=["Питание.txt"],
+            boost_limit=1,
+            suggestions=(),
+        ),
+    )
+
+    class _Adapter:
+        def send_text(self, external_id, text, **kwargs):
+            from uuid import uuid4
+
+            from packages.messaging.base import SendResult
+
+            return SendResult.sent(f"mid-skill-{uuid4().hex}")
+
+    monkeypatch.setattr(care_module, "max_adapter_for", lambda account: _Adapter())
+    started = client.post(
+        "/v1/care/mock/bot_started",
+        headers=_headers(),
+        json={
+            "token": care.create_link_token(
+                tenant_id=tenant.id,
+                profile_id=care.create_profile(tenant.id, name="Анна").id,
+                channel="max",
+                session_id="sess-care-skill-1",
+            ),
+            "chat_id": "chat-skill-1",
+            "user_id": "user-skill-1",
+        },
+    )
+    assert started.status_code == 200, started.text
+    thread = care.thread_by_external_any(channel="max", external_id="user-skill-1")
+    assert thread is not None
+
+    answer_id = care_module._answer_max(thread, "Что нельзя есть при БП?", dialogue, care)
+    assert answer_id is not None
+    trace = trace_cache.get(tenant.slug, thread.dialogue_session_id, answer_id)
+    assert trace is not None
+    assert [item["name"] for item in trace["routing"]["skills"]] == ["eating-bp"]
+    assert trace["routing"]["skill_effects"]["boost_sources"] == ["Питание.txt"]
+
+
 def test_widget_poll_and_presence(care_client) -> None:
     client, _, tenant, dialogue, _ = care_client
     sid = dialogue.record_exchange(
