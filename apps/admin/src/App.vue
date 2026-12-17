@@ -10,6 +10,7 @@ import QuestionsTab from './components/QuestionsTab.vue'
 import CareProfiles from './components/CareProfiles.vue'
 import CareTab from './components/CareTab.vue'
 import SessionsTab from './components/SessionsTab.vue'
+import AgentAccessTab from './components/AgentAccessTab.vue'
 import SkillsTab from './components/SkillsTab.vue'
 import WidgetTab from './components/WidgetTab.vue'
 import { ADMIN_TABS, adminRoute, navigate, type AdminTab } from './router'
@@ -108,6 +109,7 @@ onMounted(async () => {
       <WidgetTab v-else-if="activeTab === 'widget'" />
       <CareTab v-else-if="activeTab === 'care'" />
       <CareProfiles v-else-if="activeTab === 'profiles'" />
+      <AgentAccessTab v-else-if="activeTab === 'agents'" />
       <SessionsTab v-else />
     </main>
   </div>

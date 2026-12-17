@@ -144,6 +144,49 @@ export const api = {
     request<AnswerTraceResponse>(
       `/sessions/${encodeURIComponent(sessionId)}/messages/${messageId}/trace`,
     ),
+
+  agentGrants: () => request<{ items: AgentGrantItem[] }>('/agent-grants'),
+  createAgentGrant: (body: AgentGrantCreateBody) =>
+    request<AgentGrantIssued>('/agent-grants', json('POST', body)),
+  revokeAgentGrant: (id: string) =>
+    request<void>(`/agent-grants/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
+
+export type AgentGrantScope = 'quality:read' | 'quality:propose' | 'quality:evaluate'
+export type AgentGrantStatus = 'pending_claim' | 'active' | 'expired' | 'revoked'
+
+export interface AgentGrantConstraints {
+  session_id?: string
+  message_id?: number
+  incident_id?: string
+  channel?: string
+}
+
+export interface AgentGrantCreateBody {
+  reason: string
+  scopes: AgentGrantScope[]
+  constraints?: AgentGrantConstraints
+}
+
+export interface AgentGrantItem {
+  id: string
+  tenant_id: number
+  issued_by: string
+  reason: string
+  scopes: AgentGrantScope[]
+  constraints: AgentGrantConstraints
+  status: AgentGrantStatus
+  claim_expires_at: string
+  token_expires_at: string | null
+  claim_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export interface AgentGrantIssued extends AgentGrantItem {
+  claim_code: string
+  claim_ttl_minutes: number
+  token_ttl_minutes: number
 }
 
 export interface StarterQuestion {

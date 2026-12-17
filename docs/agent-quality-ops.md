@@ -72,13 +72,13 @@
 - `reason`;
 - `scopes`: `quality:read`, `quality:propose`, `quality:evaluate`;
 - `constraints`: опционально `session_id`, `message_id`, `incident_id`, `channel`;
-- `claim_expires_at` — срок жизни одноразового claim-кода;
-- `token_expires_at` — срок жизни bearer-токена;
-- `used_at`, `revoked_at`, `created_at`.
+- `claim_expires_at` — 5 минут; claim-код одноразовый;
+- `token_expires_at` — 60 минут с момента обмена; без refresh;
+- `claim_used_at`, `revoked_at`, `created_at`.
 
 Механика:
 
-1. Администратор тенанта (или инженер в support-сессии с `mode=write`) создаёт grant в кабинете. Claim-код показывается **один раз**.
+1. Администратор тенанта (или инженер в support-сессии с `mode=write`) создаёт grant в кабинете. Claim-код показывается **один раз** и живёт 5 минут.
 2. Агент обменивает claim-код на bearer-токен: `POST /v1/agent/grants/exchange`.
 3. Токен действует 60 минут, не имеет refresh и не продлевается.
 4. В пределах TTL токен можно использовать для серии вызовов API/MCP. Одноразовым является именно **claim-код**, а не каждый HTTP-вызов: иначе невозможен ни разбор, ни серия eval-прогонов.
@@ -101,6 +101,8 @@ Scopes:
 | POST | `/v1/admin/agent-grants` | администратор тенанта или инженер в support-сессии |
 | GET | `/v1/admin/agent-grants` | то же |
 | DELETE | `/v1/admin/agent-grants/{id}` | то же — отзыв |
+
+В кабинете тенанта выдача и отзыв доступны на вкладке **«Доступ агентов»** (`/admin/agents`): причина, scope, необязательные ограничения и одноразовый показ claim-кода.
 
 ### 2.4. Матрица доступа
 
