@@ -10,6 +10,7 @@ export const ADMIN_TABS = [
   { id: 'care', label: 'Забота' },
   { id: 'profiles', label: 'Профили' },
   { id: 'sessions', label: 'Сессии' },
+  { id: 'agents', label: 'Доступ агентов' },
 ] as const
 
 export type AdminTab = (typeof ADMIN_TABS)[number]['id']

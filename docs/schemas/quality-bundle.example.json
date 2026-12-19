@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "kind": "quality_bundle",
+  "bundle_id": "bdl_8c7f63f3a1d24a0b",
+  "created_at": "2026-12-15T10:12:31Z",
+  "incident_id": "qinc_6f0f2b0c-6d66-4b7e-9e4a-3e1c2b8a7d10",
+  "tenant": {"id": 1, "slug": "parkinson", "name": "БФ «Движение — жизнь»"},
+  "source": {
+    "session_id": "vk-1-849295797",
+    "message_id": 1881,
+    "trace_id": "6f1c2a7e-3b0d-4c8e-9a51-2d7f0b9c1e44",
+    "channel": "vk",
+    "message_role": "assistant",
+    "message_created_at": "2026-12-15T10:12:31Z",
+    "trace_available": true
+  },
+  "question": {
+    "message_id": 1880,
+    "text": "Что нельзя есть при болезни Паркинсона?",
+    "created_at": "2026-12-15T10:12:24Z"
+  },
+  "answer": {
+    "message_id": 1881,
+    "text": "При болезни Паркинсона важно следить за белковой пищей и временем приёма леводопы.",
+    "raw_text": "При болезни Паркинсона важно следить за белковой пищей и временем приёма леводопы [1].",
+    "llm_called": true,
+    "status": "ok",
+    "created_at": "2026-12-15T10:12:31Z"
+  },
+  "trace": {
+    "available": true,
+    "trace_id": "6f1c2a7e-3b0d-4c8e-9a51-2d7f0b9c1e44",
+    "schema_version": 1,
+    "sha256": "5c53c1a7f0e8c12e39f0c7e9f2a1e6b86c6a3b6b3a7e2d9e5f4c1b2a3d4e5f60",
+    "storage_ref": "trace_cache:parkinson/vk-1-849295797/1881.json",
+    "data": {
+      "schema_version": 1,
+      "kind": "answer_trace",
+      "trace_id": "6f1c2a7e-3b0d-4c8e-9a51-2d7f0b9c1e44",
+      "created_at": "2026-12-15T10:12:31Z",
+      "tenant": {"id": 1, "slug": "parkinson"},
+      "session": {"id": "vk-1-849295797", "channel": "vk", "message_id": 1881},
+      "request": {"question": "Что нельзя есть при болезни Паркинсона?", "stream": false},
+      "routing": {"branch": "rag", "search_query": "питание при болезни Паркинсона белок", "skills": []},
+      "retrieval": {"query": "питание при болезни Паркинсона белок", "chunks": []},
+      "prompt": {
+        "mode": "version",
+        "version_id": "v2026-12-14-a",
+        "system": "…",
+        "messages": [{"role": "system", "content": "…"}]
+      },
+      "model": {"provider": "gigachat", "name": "GigaChat-2", "params": {"temperature": 0.3}},
+      "build": {"commit": "e4a10e9", "index_id": "9c687b2d…"},
+      "result": {
+        "status": "ok",
+        "llm_called": true,
+        "answer": "При болезни Паркинсона важно следить за белковой пищей и временем приёма леводопы.",
+        "raw_answer": "При болезни Паркинсона важно следить за белковой пищей и временем приёма леводопы [1].",
+        "sources": []
+      }
+    }
+  },
+  "effective_config": {
+    "app": {"commit": "e4a10e9", "version": "2026.12.15", "image_digest": null},
+    "index": {"id": "9c687b2d29c0795ed97cac5b11892a96523973ec3a0de883af3482b1274e48dd", "collection": "parkinson_kb", "created_at": "2026-12-13T08:20:11Z"},
+    "prompt": {"mode": "version", "version_id": "v2026-12-14-a", "version_created_at": "2026-12-14T09:00:00Z", "hash": "sha256:…"},
+    "skills": [],
+    "model": {"provider": "gigachat", "name": "GigaChat-2", "params": {"temperature": 0.3}},
+    "retrieval": {"query": "питание при болезни Паркинсона белок", "top_k": 5, "max_distance": null, "boost_sources": []},
+    "route": {"entrypoint": "care", "branch": "rag", "channel": "vk", "skills_applied": false, "llm_called": true, "service": "api"}
+  },
+  "signals": {
+    "rules_version": "quality-signals/2026-12-17",
+    "llm_called": true,
+    "skills_applied": false,
+    "empty_input": false,
+    "citations_in_answer": [],
+    "citations_in_trace": [1],
+    "citations_delivered": [],
+    "provider_refusal_suspected": false,
+    "safety_hits": []
+  },
+  "chunks": [
+    {
+      "source": "Питание.txt",
+      "chunk_index": 12,
+      "score": 0.18,
+      "in_context": true,
+      "cited": false,
+      "content": "Белковую пищу лучше перенести на ужин…",
+      "sha256": "…"
+    }
+  ],
+  "sources": [],
+  "eval_coverage": {"case_ids": ["parkinson/F1"], "matching_rule": "tag:nutrition", "gap": false},
+  "limits": {"truncated": false, "truncated_fields": [], "bytes": 18742},
+  "related": {
+    "incidents": [{"id": "qinc_…", "status": "triaged", "title": "Питание: нет ссылки и деталей", "same_code": "CITATION_DELIVERY"}],
+    "cases": [{"id": "parkinson/F1", "reason": "питание и белок"}]
+  }
+}

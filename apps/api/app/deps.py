@@ -26,6 +26,7 @@ from packages.rag.llm_factory import create_llm
 from packages.rag.pipeline import RAGPipeline
 from packages.integrations.mailtrap import MailtrapMailer
 from packages.security.admin_auth import AdminAuthService
+from packages.security.agent_grants import AgentGrantStore
 from packages.skills.router import SkillRouter, StickySkillState
 
 _dialogue_store: DialogueStore | None = None
@@ -49,6 +50,8 @@ _mailer: MailtrapMailer | None = None
 _care_store: CareStore | None = None
 _care_store_path: str | None = None
 _care_service: CareService | None = None
+_agent_grant_store: AgentGrantStore | None = None
+_agent_grant_store_path: str | None = None
 _skill_router: SkillRouter | None = None
 _skill_router_key: str | None = None
 _sticky_skills = StickySkillState()
@@ -355,6 +358,17 @@ def get_care_store() -> CareStore:
     return _care_store
 
 
+def get_agent_grant_store() -> AgentGrantStore:
+    global _agent_grant_store, _agent_grant_store_path
+    # PlatformStore owns the tenants table referenced by agent_grants.
+    get_platform_store()
+    path = str(platform_db_path())
+    if _agent_grant_store is None or _agent_grant_store_path != path:
+        _agent_grant_store = AgentGrantStore(Path(path))
+        _agent_grant_store_path = path
+    return _agent_grant_store
+
+
 def get_care_service() -> CareService:
     global _care_service
     if _care_service is None:
@@ -418,6 +432,7 @@ def get_care_service() -> CareService:
 def reset_platform_store() -> None:
     global _platform_store, _platform_store_path, _mailer, _dialogue_store, _dialogue_store_path
     global _care_store, _care_store_path, _care_service
+    global _agent_grant_store, _agent_grant_store_path
     _platform_store = None
     _platform_store_path = None
     _mailer = None
@@ -426,6 +441,8 @@ def reset_platform_store() -> None:
     _care_store = None
     _care_store_path = None
     _care_service = None
+    _agent_grant_store = None
+    _agent_grant_store_path = None
 
 
 def get_mailer() -> MailtrapMailer:

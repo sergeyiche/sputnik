@@ -8,11 +8,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
+from apps.api.app.agent_auth import AgentAuthMiddleware
+from apps.api.app.agent_errors import AgentApiError
 from apps.api.app.logging_config import configure_logging
 
 configure_logging()
 
-from apps.api.app.api.routes import admin, care, chat, gigachat, health, knowledge, platform, suggestions, widget
+from apps.api.app.api.routes import admin, agent, care, chat, gigachat, health, knowledge, platform, quality, suggestions, widget
 from apps.api.app.config import settings
 from apps.api.app.host_middleware import PlatformHostMiddleware
 
@@ -88,6 +90,7 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.add_middleware(AgentAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -104,8 +107,16 @@ app.include_router(chat.router)
 app.include_router(care.router)
 app.include_router(suggestions.router)
 app.include_router(admin.router)
+app.include_router(agent.admin_router)
+app.include_router(agent.agent_router)
+app.include_router(quality.router)
 app.include_router(platform.router)
 app.include_router(widget.router)
+
+
+@app.exception_handler(AgentApiError)
+async def _agent_api_error(_request, exc: AgentApiError):
+    return exc.response()
 
 
 @app.get("/")
@@ -121,6 +132,7 @@ async def root() -> dict:
             "session": "GET /v1/session",
             "starter_suggestions": "GET /v1/suggestions/starter?count=3",
             "admin": "/v1/admin/* (требуется вход)",
+            "agent": "/v1/agent/* (нужен bearer-токен)",
             "gigachat_test": "GET /v1/gigachat/auth/test",
         },
     }
