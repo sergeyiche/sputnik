@@ -41,7 +41,7 @@ pytest                        # тесты (tests/unit, tests/functional)
 - плейбук DSH: `docs/agents/quality-incident.md`;
 - схема bundle: `docs/schemas/quality-bundle.schema.json`.
 
-Агент разбирает инцидент по плейбуку: ссылка → bundle → triage → кейс и baseline → минимальный фикс → eval до/после → proposal. Активация и одобрение остаются за человеком; прод-БД и человеческий support-cookie агенту недоступны.
+Агент разбирает инцидент по плейбуку: ссылка или период → sessions/resolve → bundle → triage → кейс и baseline → минимальный фикс → eval до/после → proposal. Активация и одобрение остаются за человеком; прод-БД и человеческий support-cookie агенту недоступны.
 
 ## Процесс работы
 

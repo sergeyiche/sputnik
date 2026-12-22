@@ -1,6 +1,6 @@
 # Agent Quality Ops: контракт платформы для агентного разбора качества
 
-**Статус:** техническая спецификация, 17.12.2026
+**Статус:** техническая спецификация, 22.12.2026
 **Связанные документы:** [трассировка ответа](cmp7-answer-trace.md), [методика оценки](assistant-testing.md), [аудит качества 10–15.12](session-quality-audit-2026-12-15.md), [CMP-10](https://crew.sputnik-orbita.ru/CMP/issues/CMP-10).
 **Реализация:** этим документом не является; здесь зафиксированы сущности, доступ, контракт и порядок изменений.
 
@@ -90,7 +90,7 @@ Scopes:
 
 | Scope | Что разрешает | Чего не разрешает |
 |---|---|---|
-| `quality:read` | capabilities, resolve, bundle, чтение инцидентов/кейсов/прогонов, поиск по KB | изменения |
+| `quality:read` | capabilities, список сессий, resolve, bundle, чтение инцидентов/кейсов/прогонов, поиск по KB | изменения |
 | `quality:propose` | создать инцидент, аудит, кейс-предложение, change proposal | применять и активировать |
 | `quality:evaluate` | запускать eval-прогон и читать результат | менять активную конфигурацию |
 
@@ -358,7 +358,7 @@ Bundle содержит ПДн и полный промпт. Поэтому:
 }
 ```
 
-- Машиночитаемые коды: `TOKEN_EXPIRED`, `SCOPE_DENIED`, `TENANT_MISMATCH`, `TRACE_NOT_AVAILABLE`, `CASE_NOT_FOUND`, `EVAL_RUN_FAILED`, `EVAL_QUOTA_EXCEEDED`, `PROPOSAL_CONFLICT`, `INVALID_TRANSITION`.
+- Машиночитаемые коды: `TOKEN_EXPIRED`, `SCOPE_DENIED`, `OBJECT_NOT_ALLOWED`, `TENANT_MISMATCH`, `INVALID_TIME`, `INVALID_TIME_RANGE`, `INVALID_CHANNEL`, `INVALID_CURSOR`, `TRACE_NOT_AVAILABLE`, `CASE_NOT_FOUND`, `EVAL_RUN_FAILED`, `EVAL_QUOTA_EXCEEDED`, `PROPOSAL_CONFLICT`, `INVALID_TRANSITION`.
 - Пагинация: `limit`, `cursor`; лимиты — в capabilities.
 - Идемпотентность мутаций: `Idempotency-Key` для создания инцидента/кейса/предложения.
 - Ограничение частоты на `quality:evaluate` и на `search` — отдельно.
@@ -371,15 +371,16 @@ Bundle содержит ПДн и полный промпт. Поэтому:
 
 ```json
 {
-  "api_version": "2026-12-17",
+  "api_version": "2026-12-22",
   "schema_versions": {"bundle": 1, "audit": 1, "trace": 1},
   "scopes": ["quality:read", "quality:propose", "quality:evaluate"],
   "tools": [
+    {"name": "quality.list_sessions", "scope": "quality:read", "method": "GET", "path": "/v1/agent/sessions"},
     {"name": "quality.resolve_link", "scope": "quality:read", "method": "POST", "path": "/v1/agent/resolve"},
     {"name": "quality.get_bundle", "scope": "quality:read", "method": "GET", "path": "/v1/agent/answers/{session_id}/{message_id}/bundle"}
   ],
-  "limits": {"bundle_bytes": 8388608, "search_limit": 50, "eval_concurrency": 1},
-  "playbook": {"path": "docs/agents/quality-incident.md", "version": "1"},
+  "limits": {"bundle_bytes": 8388608, "resolve_candidates": 20, "sessions_default_limit": 30, "sessions_max_limit": 100},
+  "playbook": {"path": "docs/agents/quality-incident.md", "version": "2"},
   "mcp": {"enabled": false}
 }
 ```
@@ -392,6 +393,7 @@ Bundle содержит ПДн и полный промпт. Поэтому:
 
 | Метод | Путь | Scope | Назначение |
 |---|---|---|---|
+| GET | `/v1/agent/sessions` | read | список сессий тенанта за период: id, время, каналы, preview, курсор |
 | POST | `/v1/agent/resolve` | read | ссылка/ids → tenant + session + message + trace status; ссылка только на сессию возвращает кандидатов-ответов |
 | GET | `/v1/agent/answers/{session_id}/{message_id}/bundle` | read | Evidence Bundle |
 | GET | `/v1/agent/incidents` | read | список инцидентов с фильтрами |
@@ -433,6 +435,45 @@ Bundle содержит ПДн и полный промпт. Поэтому:
 - `/v1/platform/tenants/{id}/support-sessions` — impersonation.
 
 ### 5.4. Ключевые примеры
+
+**sessions**
+
+```http
+GET /v1/agent/sessions?from=2026-12-14T00:00:00Z&to=2026-12-22T23:59:59Z&channel=widget&limit=30
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "tenant": {"id": 1, "slug": "parkinson", "name": "…"},
+  "from": "2026-12-14T00:00:00+00:00",
+  "to": "2026-12-22T23:59:59+00:00",
+  "channel": "widget",
+  "limit": 30,
+  "items": [
+    {
+      "session_id": "…",
+      "created_at": "2026-12-18T09:10:00+00:00",
+      "updated_at": "2026-12-18T09:12:00+00:00",
+      "channels": ["widget"],
+      "last_channel": "widget",
+      "message_count": 6,
+      "preview": "…"
+    }
+  ],
+  "next_cursor": "2026-12-18T09:12:00+00:00|…",
+  "has_more": false
+}
+```
+
+Период трактуется по **последней активности** (`updated_at`), а не по созданию: сессия,
+начавшаяся раньше, но активная в окне, войдёт в выборку. `from` и `to` обязательны,
+принимают UTC/ISO-8601; дата без времени раскрывается в начало/конец дня UTC.
+`limit` — 1–100 (по умолчанию 30). Следующая страница — `cursor=next_cursor`.
+Тенант берётся из grant; фильтр по `channel` опционален. Токен с ограничением
+`session_id`, `message_id` или `incident_id` список не получает (`OBJECT_NOT_ALLOWED`),
+а `channel`-ограничение применяется автоматически. Ответ кэшировать нельзя
+(`Cache-Control: no-store`), вызов пишется в журнал агента.
 
 **resolve**
 

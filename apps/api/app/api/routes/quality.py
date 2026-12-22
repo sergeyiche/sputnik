@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import re
+from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.api.app.agent_auth import (
     agent_grant_from_request,
@@ -31,8 +33,14 @@ from packages.rag.trace_cache import TraceCacheError
 from packages.security.agent_grants import ALLOWED_SCOPES, AgentGrant
 
 router = APIRouter(prefix="/v1/agent", tags=["agent-quality"])
-API_VERSION = "2026-12-17"
+API_VERSION = "2026-12-22"
+PLAYBOOK_VERSION = "2"
 RESOLVE_CANDIDATE_LIMIT = 20
+SESSION_LIST_DEFAULT_LIMIT = 30
+SESSION_LIST_MAX_LIMIT = 100
+_SESSION_CHANNELS = ("widget", "max", "vk", "sms", "email")
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class TenantRef(BaseModel):
@@ -93,6 +101,29 @@ class ResolveResponse(BaseModel):
     selection: Literal["message", "session_candidates"]
     latest_assistant_message_id: int | None
     assistant_messages: list[AssistantMessageCandidate] = Field(default_factory=list)
+
+
+class AgentSessionSummary(BaseModel):
+    session_id: str
+    created_at: str
+    updated_at: str
+    channels: list[str]
+    last_channel: str
+    message_count: int
+    preview: str
+
+
+class AgentSessionsResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    tenant: TenantRef
+    from_at: str = Field(..., alias="from")
+    to: str
+    channel: str | None
+    limit: int
+    items: list[AgentSessionSummary]
+    next_cursor: str | None
+    has_more: bool
 
 
 def _tenant(grant: AgentGrant) -> Tenant:
@@ -182,6 +213,116 @@ def _bundle_url(session_id: str, message_id: int) -> str:
     return f"/v1/agent/answers/{quote(session_id, safe='')}/{message_id}/bundle"
 
 
+def _parse_iso(value: str, field: str, *, end_of_day: bool) -> datetime:
+    raw = value.strip()
+    if not raw:
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_TIME",
+            message=f"Поле {field} обязательно",
+            details={"field": field},
+            hint="Передайте ISO-8601 в UTC, например 2026-12-22T23:59:59Z",
+        )
+    date_only = bool(_DATE_ONLY_RE.fullmatch(raw))
+    normalized = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_TIME",
+            message=f"Поле {field} не является ISO-8601 временем",
+            details={"field": field},
+            hint="Используйте UTC, например 2026-12-22T23:59:59Z",
+        ) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    parsed = parsed.astimezone(UTC)
+    if date_only:
+        if end_of_day:
+            parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
+        else:
+            parsed = parsed.replace(hour=0, minute=0, second=0, microsecond=0)
+    return parsed
+
+
+def _parse_period(from_value: str, to_value: str) -> tuple[str, str]:
+    since = _parse_iso(from_value, "from", end_of_day=False)
+    until = _parse_iso(to_value, "to", end_of_day=True)
+    if since > until:
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_TIME_RANGE",
+            message="Начало периода позже окончания",
+            details={"from": since.isoformat(), "to": until.isoformat()},
+            hint="Проверьте from и to; период трактуется по последней активности сессии",
+        )
+    return since.isoformat(), until.isoformat()
+
+
+def _session_channel(grant: AgentGrant, requested: str | None) -> str | None:
+    grant_channel = grant.constraints.get("channel")
+    requested_channel = (requested or "").strip().lower() or None
+    if grant_channel is not None:
+        if requested_channel and requested_channel != grant_channel:
+            raise AgentApiError(
+                status_code=404,
+                code="OBJECT_NOT_ALLOWED",
+                message="Канал вне выданного доступа",
+                details={"constraint": "channel"},
+                hint="Уберите параметр channel или запросите grant на нужный канал",
+            )
+        return str(grant_channel)
+    if requested_channel is None:
+        return None
+    if requested_channel not in _SESSION_CHANNELS:
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_CHANNEL",
+            message="Неизвестный канал",
+            details={"channel": requested_channel, "allowed": list(_SESSION_CHANNELS)},
+            hint="Канал должен быть одним из: widget, max, vk, sms, email",
+        )
+    return requested_channel
+
+
+def _reject_object_scoped_list(grant: AgentGrant) -> None:
+    for key in ("session_id", "message_id", "incident_id"):
+        if grant.constraints.get(key) is not None:
+            raise AgentApiError(
+                status_code=404,
+                code="OBJECT_NOT_ALLOWED",
+                message="Список сессий недоступен для grant, ограниченного конкретным объектом",
+                details={"constraint": key},
+                hint="Запросите отдельный tenant-wide grant с quality:read",
+            )
+
+
+def _validate_cursor(cursor: str | None) -> str | None:
+    if not cursor:
+        return None
+    stamp, separator, session_id = cursor.partition("|")
+    if not separator or not stamp or not _SESSION_ID_RE.fullmatch(session_id):
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_CURSOR",
+            message="Некорректный cursor",
+            details={},
+            hint="Передайте next_cursor из предыдущего ответа без изменений",
+        )
+    try:
+        _parse_iso(stamp, "cursor", end_of_day=False)
+    except AgentApiError as exc:
+        raise AgentApiError(
+            status_code=400,
+            code="INVALID_CURSOR",
+            message="Некорректный cursor",
+            details={},
+            hint="Передайте next_cursor из предыдущего ответа без изменений",
+        ) from exc
+    return cursor
+
+
 @router.get("/capabilities", response_model=CapabilitiesResponse)
 def capabilities(request: Request) -> CapabilitiesResponse:
     grant = agent_grant_from_request(request)
@@ -212,6 +353,13 @@ def capabilities(request: Request) -> CapabilitiesResponse:
                     path="/v1/agent/answers/{session_id}/{message_id}/bundle",
                     description="Полный снимок ответа: трейс, конфигурация, чанки, источники",
                 ),
+                CapabilityTool(
+                    name="quality.list_sessions",
+                    scope="quality:read",
+                    method="GET",
+                    path="/v1/agent/sessions",
+                    description="Сессии тенанта за период: id, время, каналы, preview и курсор",
+                ),
             ]
         )
     return CapabilitiesResponse(
@@ -222,11 +370,66 @@ def capabilities(request: Request) -> CapabilitiesResponse:
         limits={
             "bundle_bytes": BUNDLE_MAX_BYTES,
             "resolve_candidates": RESOLVE_CANDIDATE_LIMIT,
+            "sessions_default_limit": SESSION_LIST_DEFAULT_LIMIT,
+            "sessions_max_limit": SESSION_LIST_MAX_LIMIT,
         },
-        playbook={"path": "docs/agents/quality-incident.md", "version": "1"},
+        playbook={"path": "docs/agents/quality-incident.md", "version": PLAYBOOK_VERSION},
         mcp={"enabled": False},
         tenant=_tenant_ref(tenant),
         grant=_grant_info(grant),
+    )
+
+
+@router.get("/sessions", response_model=AgentSessionsResponse)
+def list_agent_sessions(
+    request: Request,
+    response: Response,
+    from_value: str = Query(..., alias="from", max_length=64),
+    to_value: str = Query(..., alias="to", max_length=64),
+    channel: str | None = Query(default=None, max_length=20),
+    limit: int = Query(
+        default=SESSION_LIST_DEFAULT_LIMIT,
+        ge=1,
+        le=SESSION_LIST_MAX_LIMIT,
+    ),
+    cursor: str | None = Query(default=None, max_length=160),
+) -> AgentSessionsResponse:
+    grant = agent_grant_from_request(request)
+    require_agent_scope(grant, "quality:read")
+    _reject_object_scoped_list(grant)
+    effective_channel = _session_channel(grant, channel)
+    since, until = _parse_period(from_value, to_value)
+    before = _validate_cursor(cursor)
+    tenant = _tenant(grant)
+    items, next_cursor = get_dialogue_store().list_sessions(
+        tenant_id=tenant.id,
+        limit=limit,
+        before=before,
+        channel=effective_channel,
+        updated_from=since,
+        updated_to=until,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return AgentSessionsResponse(
+        tenant=_tenant_ref(tenant),
+        from_at=since,
+        to=until,
+        channel=effective_channel,
+        limit=limit,
+        items=[
+            AgentSessionSummary(
+                session_id=item.session_id,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+                channels=list(item.channels),
+                last_channel=item.last_channel,
+                message_count=item.message_count,
+                preview=item.preview,
+            )
+            for item in items
+        ],
+        next_cursor=next_cursor,
+        has_more=next_cursor is not None,
     )
 
 

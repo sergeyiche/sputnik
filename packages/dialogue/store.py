@@ -324,6 +324,8 @@ class DialogueStore:
         limit: int = 30,
         before: str | None = None,
         channel: str | None = None,
+        updated_from: str | None = None,
+        updated_to: str | None = None,
     ) -> tuple[list[DialogueSummary], str | None]:
         limit = max(1, min(limit, 100))
         clause, params = _tenant_sql(tenant_id, "s")
@@ -351,6 +353,14 @@ class DialogueStore:
         if channel:
             sql += " AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.session_id = s.id AND m.channel = ?)"
             args.append(channel)
+        # Period is interpreted as last activity.  julianday() avoids the
+        # string-precision trap between "…:00+00:00" and "…:00.123456+00:00".
+        if updated_from:
+            sql += " AND julianday(s.updated_at) >= julianday(?)"
+            args.append(updated_from)
+        if updated_to:
+            sql += " AND julianday(s.updated_at) <= julianday(?)"
+            args.append(updated_to)
         cursor = _cursor(before)
         if cursor is not None:
             stamp, sid = cursor

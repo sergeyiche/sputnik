@@ -7,10 +7,11 @@ running stand or local instance.  It:
 1. logs in as a tenant administrator;
 2. issues a short-lived agent grant;
 3. exchanges the one-time claim for a bearer token;
-4. resolves a session/trace link;
-5. fetches and validates the Evidence Bundle;
-6. optionally resolves a session-only link;
-7. revokes the grant and verifies that the token stops working.
+4. finds the target session through the tenant session list;
+5. resolves a session/trace link;
+6. fetches and validates the Evidence Bundle;
+7. optionally resolves a session-only link;
+8. revokes the grant and verifies that the token stops working.
 
 Secrets are read from ``E2E_*`` environment variables when arguments are not
 passed.  The script never prints claim codes or bearer tokens.
@@ -150,12 +151,42 @@ def main() -> int:
         capabilities = agent.get("/v1/agent/capabilities", headers=auth)
         cap_body = _expect(capabilities, 200, "capabilities") or {}
         tool_names = {tool.get("name") for tool in cap_body.get("tools", [])}
-        needed = {"quality.capabilities", "quality.resolve_link", "quality.get_bundle"}
+        needed = {
+            "quality.capabilities",
+            "quality.list_sessions",
+            "quality.resolve_link",
+            "quality.get_bundle",
+        }
         if not needed.issubset(tool_names):
             _fail(f"capabilities не содержит нужные инструменты: {sorted(tool_names)}")
         if cap_body.get("tenant", {}).get("slug") != tenant_host.split(".")[0]:
             _fail(f"неожиданный tenant в capabilities: {cap_body.get('tenant')}")
         print("OK  capabilities")
+
+        sessions_found = False
+        cursor: str | None = None
+        while True:
+            params = {
+                "from": "2020-01-01T00:00:00Z",
+                "to": "2030-01-01T00:00:00Z",
+                "limit": 100,
+            }
+            if cursor:
+                params["cursor"] = cursor
+            sessions_response = agent.get("/v1/agent/sessions", headers=auth, params=params)
+            sessions_body = _expect(sessions_response, 200, "список сессий") or {}
+            if "no-store" not in sessions_response.headers.get("cache-control", ""):
+                _fail("список сессий не помечен Cache-Control: no-store")
+            items = sessions_body.get("items") or []
+            if any(item.get("session_id") == args.session_id for item in items):
+                sessions_found = True
+                break
+            cursor = sessions_body.get("next_cursor")
+            if not cursor:
+                break
+        if not sessions_found:
+            _fail(f"сессия {args.session_id} не найдена в списке сессий")
+        print("OK  sessions list")
 
         message_id = args.message_id or None
         if message_id is None:

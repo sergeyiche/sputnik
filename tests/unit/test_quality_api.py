@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,8 @@ def quality_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "sid": sid,
             "message_id": message_id,
             "grants": grants,
+            "platform": platform,
+            "db_path": tmp_path / "platform.db",
             "token": token,
         }
     finally:
@@ -123,17 +126,20 @@ def test_capabilities_are_authenticated_and_describe_the_token(quality_api) -> N
     response = client.get("/v1/agent/capabilities", headers=_headers(quality_api["token"]))
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["api_version"] == "2026-12-17"
+    assert body["api_version"] == "2026-12-22"
     assert body["tenant"]["slug"] == "acme"
     assert body["grant"]["scopes"] == ["quality:read"]
     assert body["mcp"]["enabled"] is False
     assert body["limits"]["resolve_candidates"] == 20
+    assert body["limits"]["sessions_default_limit"] == 30
+    assert body["limits"]["sessions_max_limit"] == 100
     names = {tool["name"] for tool in body["tools"]}
     assert {
         "quality.capabilities",
         "quality.resolve_link",
         "quality.get_bundle",
     } <= names
+    assert "quality.list_sessions" in names
 
 
 def test_resolve_admin_link_and_bundle(quality_api) -> None:
@@ -340,3 +346,289 @@ def test_unknown_session_and_message_are_structured_404(quality_api) -> None:
     )
     assert message.status_code == 404
     assert message.json()["error"]["code"] == "MESSAGE_NOT_FOUND"
+
+
+def _headers_with_host(token: str | None, host: str = "acme.spootnik.ru") -> dict[str, str]:
+    headers = {"host": host}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _set_session_time(db_path: Path, session_id: str, when: str) -> None:
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE chat_sessions SET created_at = ?, updated_at = ? WHERE id = ?",
+            (when, when, session_id),
+        )
+
+
+def _make_session(api, session_id: str, when: str, *, tenant=None, channel: str = "widget", text: str = "Вопрос") -> None:
+    tenant = tenant or api["tenant"]
+    api["dialogue"].record_exchange(
+        session_id,
+        tenant_id=tenant.id,
+        user_text=text,
+        answer_text="Ответ.",
+        sources=[],
+        topic="Тема",
+        channel=channel,
+    )
+    _set_session_time(api["db_path"], session_id, when)
+
+
+def _sessions_params(**overrides):
+    params = {
+        "from": "2026-12-14T00:00:00Z",
+        "to": "2026-12-18T23:59:59Z",
+    }
+    params.update(overrides)
+    return params
+
+
+def test_sessions_require_bearer_not_admin_cookie(quality_api) -> None:
+    client = quality_api["client"]
+    params = _sessions_params()
+    assert client.get("/v1/agent/sessions", params=params).status_code == 401
+
+    login = client.post(
+        "/v1/admin/login",
+        headers={"host": "acme.spootnik.ru"},
+        json={"username": "info@acme.org", "password": "secret123"},
+    )
+    assert login.status_code == 200, login.text
+    cookie = login.cookies.get(settings.admin_cookie_name)
+    assert cookie
+    response = client.get(
+        "/v1/agent/sessions",
+        params=params,
+        headers={**_headers_with_host(None), "cookie": f"{settings.admin_cookie_name}={cookie}"},
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "TOKEN_MISSING"
+
+
+def test_sessions_period_channel_and_tenant_isolation(quality_api) -> None:
+    # Keep the fixture's original session out of the test window.
+    _set_session_time(quality_api["db_path"], quality_api["sid"], "2025-01-01T00:00:00+00:00")
+    _make_session(quality_api, "sess-period-0001", "2026-12-14T10:00:00+00:00", text="Первый")
+    _make_session(quality_api, "sess-period-0002", "2026-12-16T10:00:00+00:00", text="Второй")
+    _make_session(quality_api, "sess-period-0003", "2026-12-22T10:00:00+00:00", channel="vk", text="Третий")
+    _make_session(quality_api, "sess-period-0004", "2026-12-23T10:00:00+00:00", channel="vk", text="Четвёртый")
+
+    other = quality_api["platform"].register(
+        slug="other",
+        name="Other",
+        email="info@other.org",
+        password="secret123",
+    )
+    other = quality_api["platform"].approve(other.id, prompt_path=str(quality_api["db_path"].parent / "other-prompt.md"))
+    _make_session(quality_api, "sess-other-0001", "2026-12-16T11:00:00+00:00", tenant=other, text="Чужой")
+
+    client = quality_api["client"]
+    token = quality_api["token"]
+    response = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(token),
+    )
+    assert response.status_code == 200, response.text
+    assert "no-store" in response.headers.get("cache-control", "")
+    body = response.json()
+    assert body["from"] == "2026-12-14T00:00:00+00:00"
+    assert body["to"] == "2026-12-18T23:59:59+00:00"
+    assert [item["session_id"] for item in body["items"]] == ["sess-period-0002", "sess-period-0001"]
+    first = body["items"][0]
+    assert first["created_at"] == "2026-12-16T10:00:00+00:00"
+    assert first["updated_at"] == "2026-12-16T10:00:00+00:00"
+    assert first["channels"] == ["widget"]
+    assert first["last_channel"] == "widget"
+    assert first["message_count"] == 2
+    assert first["preview"] == "Второй"
+
+    # An explicit foreign Host must not change the tenant taken from the grant.
+    foreign_host = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(token, host="other.spootnik.ru"),
+    )
+    assert foreign_host.status_code == 200
+    assert "sess-other-0001" not in {item["session_id"] for item in foreign_host.json()["items"]}
+
+    vk = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(to="2026-12-22T23:59:59Z", channel="vk"),
+        headers=_headers_with_host(token),
+    )
+    assert vk.status_code == 200, vk.text
+    assert [item["session_id"] for item in vk.json()["items"]] == ["sess-period-0003"]
+
+    # A tenant-scoped grant must not see another tenant's sessions.
+    other_token = _token(quality_api["grants"], other)
+    other_response = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(other_token, host="acme.spootnik.ru"),
+    )
+    assert other_response.status_code == 200, other_response.text
+    assert [item["session_id"] for item in other_response.json()["items"]] == ["sess-other-0001"]
+
+
+def test_sessions_pagination_and_limit(quality_api) -> None:
+    _set_session_time(quality_api["db_path"], quality_api["sid"], "2025-01-01T00:00:00+00:00")
+    for index in range(1, 6):
+        _make_session(
+            quality_api,
+            f"sess-page-000{index}",
+            f"2026-12-{13 + index:02d}T10:00:00+00:00",
+            text=f"Страница {index}",
+        )
+    client = quality_api["client"]
+    token = quality_api["token"]
+    seen: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        params = _sessions_params(to="2026-12-18T23:59:59Z", limit=2)
+        if cursor:
+            params["cursor"] = cursor
+        response = client.get(
+            "/v1/agent/sessions",
+            params=params,
+            headers=_headers_with_host(token),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        seen.extend(item["session_id"] for item in body["items"])
+        assert body["has_more"] == bool(body["next_cursor"])
+        cursor = body["next_cursor"]
+        pages += 1
+        if not cursor:
+            break
+        assert pages < 10
+    assert seen == [
+        "sess-page-0005",
+        "sess-page-0004",
+        "sess-page-0003",
+        "sess-page-0002",
+        "sess-page-0001",
+    ]
+    assert pages == 3
+
+    too_many = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(limit=101),
+        headers=_headers_with_host(token),
+    )
+    assert too_many.status_code == 422
+
+
+def test_sessions_constraints_scope_and_journal(quality_api) -> None:
+    _set_session_time(quality_api["db_path"], quality_api["sid"], "2025-01-01T00:00:00+00:00")
+    _make_session(quality_api, "sess-grant-0001", "2026-12-16T10:00:00+00:00", channel="vk")
+    _make_session(quality_api, "sess-grant-0002", "2026-12-16T11:00:00+00:00", channel="widget")
+    client = quality_api["client"]
+    tenant = quality_api["tenant"]
+    grants = quality_api["grants"]
+
+    propose = _token(grants, tenant, scopes=("quality:propose",))
+    denied = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(propose),
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "SCOPE_DENIED"
+
+    session_scoped = _token(grants, tenant, constraints={"session_id": "sess-grant-0001"})
+    constrained = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(session_scoped),
+    )
+    assert constrained.status_code == 404
+    assert constrained.json()["error"]["code"] == "OBJECT_NOT_ALLOWED"
+
+    message_scoped = _token(grants, tenant, constraints={"session_id": "sess-grant-0001", "message_id": 1})
+    assert client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(message_scoped),
+    ).status_code == 404
+
+    channel_scoped = _token(grants, tenant, constraints={"channel": "vk"})
+    default_channel = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(channel_scoped),
+    )
+    assert default_channel.status_code == 200, default_channel.text
+    assert {item["session_id"] for item in default_channel.json()["items"]} == {"sess-grant-0001"}
+    wrong_channel = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(channel="widget"),
+        headers=_headers_with_host(channel_scoped),
+    )
+    assert wrong_channel.status_code == 404
+    assert wrong_channel.json()["error"]["code"] == "OBJECT_NOT_ALLOWED"
+
+    ok = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(),
+        headers=_headers_with_host(quality_api["token"]),
+    )
+    assert ok.status_code == 200
+    events = grants.list_events(tenant_id=tenant.id)
+    event = next(event for event in events if event["path"] == "/v1/agent/sessions" and event["status_code"] == 200)
+    assert event["grant_id"]
+    assert event["actor_type"] == "agent"
+
+
+def test_sessions_validation_errors(quality_api) -> None:
+    client = quality_api["client"]
+    token = quality_api["token"]
+    headers = _headers_with_host(token)
+
+    bad_time = client.get(
+        "/v1/agent/sessions",
+        params={"from": "вчера", "to": "2026-12-18T23:59:59Z"},
+        headers=headers,
+    )
+    assert bad_time.status_code == 400
+    assert bad_time.json()["error"]["code"] == "INVALID_TIME"
+
+    bad_range = client.get(
+        "/v1/agent/sessions",
+        params={"from": "2026-12-18T00:00:00Z", "to": "2026-12-17T00:00:00Z"},
+        headers=headers,
+    )
+    assert bad_range.status_code == 400
+    assert bad_range.json()["error"]["code"] == "INVALID_TIME_RANGE"
+
+    bad_channel = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(channel="telegram"),
+        headers=headers,
+    )
+    assert bad_channel.status_code == 400
+    assert bad_channel.json()["error"]["code"] == "INVALID_CHANNEL"
+
+    bad_cursor = client.get(
+        "/v1/agent/sessions",
+        params=_sessions_params(cursor="not-a-cursor"),
+        headers=headers,
+    )
+    assert bad_cursor.status_code == 400
+    assert bad_cursor.json()["error"]["code"] == "INVALID_CURSOR"
+
+    # Date-only to means the whole day.
+    _set_session_time(quality_api["db_path"], quality_api["sid"], "2026-12-16T23:30:00+00:00")
+    date_only = client.get(
+        "/v1/agent/sessions",
+        params={"from": "2026-12-16", "to": "2026-12-16"},
+        headers=headers,
+    )
+    assert date_only.status_code == 200, date_only.text
+    assert date_only.json()["from"] == "2026-12-16T00:00:00+00:00"
+    assert date_only.json()["to"] == "2026-12-16T23:59:59.999999+00:00"
+    assert [item["session_id"] for item in date_only.json()["items"]] == [quality_api["sid"]]
