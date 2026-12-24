@@ -2,6 +2,8 @@
 > STT — `POST /v1/audio/transcriptions`, TTS — WebSocket `/v1/realtime`.
 > Включается переменной `GIGACHAT_SPEECH_TOKEN` (алиас `GIGACHAT_ASR_TOKEN`),
 > ключ — Foundation Models API Key Secret. См. `docs/widget.md`, раздел «Голос».
+> Не используйте для речи `SPUTNIK_AGENT_TOKEN`: это ключ агентского API,
+> Foundation Models отвечает на него `invalid api key secret`.
 
 GigaASR
 
