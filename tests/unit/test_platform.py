@@ -331,3 +331,23 @@ def test_widget_auto_open_settings(tmp_path: Path) -> None:
     saved = store.settings_for(tenant.id)
     assert saved.auto_open_enabled is True
     assert saved.auto_open_delay_seconds == 25
+
+
+def test_widget_voice_setting_defaults_and_persists(tmp_path: Path) -> None:
+    store = PlatformStore(tmp_path / "platform.db")
+    tenant = store.register(slug="voice", name="Фонд Голос", email="owner@voice.org", password="secret123")
+    assert store.settings_for(tenant.id).voice_enabled is False
+
+    saved = store.update_settings(
+        tenant.id,
+        title="Спутник",
+        description="",
+        primary_color="#fc7f03",
+        show_sources=True,
+        greeting="",
+        disclaimer="Консультация специалиста не заменяется.",
+        legal_notes="",
+        voice_enabled=True,
+    )
+    assert saved.voice_enabled is True
+    assert store.settings_for(tenant.id).voice_enabled is True

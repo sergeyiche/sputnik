@@ -436,3 +436,70 @@ def test_suspended_tenant_keeps_files_but_closes_chat(client: TestClient, mailer
     )
     assert chat.status_code == 404
     assert (Path(settings.data_root) / "tenants" / "acme").is_dir()
+
+
+def test_voice_widget_settings_and_endpoints(
+    client: TestClient, mailer: RecordingMailer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voice is opt-in per tenant and only works with a configured provider."""
+    monkeypatch.setenv("VOICE_PROVIDER", "none")
+    _register(client, "voice", mailer)
+    _approve(client, "voice")
+    host = {"host": "voice.spootnik.ru"}
+    login = client.post(
+        "/v1/admin/login",
+        headers=host,
+        json={"username": "voice@example.com", "password": "password1"},
+    )
+    assert login.status_code == 200, login.text
+
+    public = client.get("/v1/widget/config", headers=host)
+    assert public.status_code == 200, public.text
+    assert public.json()["voice_enabled"] is False
+    assert public.json()["voice_available"] is False
+
+    payload = {
+        "title": "Навигатор",
+        "description": "",
+        "primary_color": "#fc7f03",
+        "show_sources": True,
+        "greeting": "",
+        "disclaimer": "Консультация специалиста не заменяется.",
+        "legal_notes": "",
+        "position": "bottom-right",
+        "voice_enabled": True,
+    }
+    saved = client.put("/v1/admin/widget", headers=host, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["voice_enabled"] is True
+    assert client.get("/v1/widget/config", headers=host).json()["voice_enabled"] is True
+
+    # No provider configured yet: the setting is stored, but endpoints stay closed.
+    unavailable = client.post(
+        "/v1/voice/synthesize", headers=host, json={"text": "Привет"}
+    )
+    assert unavailable.status_code == 503
+
+    monkeypatch.setenv("VOICE_PROVIDER", "fake")
+    assert client.get("/v1/widget/config", headers=host).json()["voice_available"] is True
+
+    synthesized = client.post(
+        "/v1/voice/synthesize", headers=host, json={"text": "Привет"}
+    )
+    assert synthesized.status_code == 200, synthesized.text
+    assert synthesized.headers["content-type"].startswith("audio/wav")
+    assert synthesized.content.startswith(b"RIFF")
+
+    recognized = client.post(
+        "/v1/voice/transcribe",
+        headers=host,
+        files={"file": ("question.webm", b"fake-audio", "audio/webm")},
+    )
+    assert recognized.status_code == 200, recognized.text
+    assert recognized.json()["text"]
+
+    saved = client.put(
+        "/v1/admin/widget", headers=host, json={**payload, "voice_enabled": False}
+    )
+    assert saved.status_code == 200
+    assert client.post("/v1/voice/synthesize", headers=host, json={"text": "Привет"}).status_code == 404

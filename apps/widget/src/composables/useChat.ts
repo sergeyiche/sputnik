@@ -18,6 +18,8 @@ export interface ChatMessage {
   channel?: string
   careKind?: string
   deliveryStatus?: string
+  greeting?: boolean
+  failed?: boolean
 }
 
 export interface UseChatOptions {
@@ -50,7 +52,7 @@ function newSessionId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-function sessionHeaders(json: boolean): HeadersInit {
+export function sessionHeaders(json: boolean): HeadersInit {
   let id = localStorage.getItem(SESSION_KEY)
   if (!id) {
     id = newSessionId()
@@ -61,7 +63,7 @@ function sessionHeaders(json: boolean): HeadersInit {
   return headers
 }
 
-function resolveApiUrl(apiUrl?: string): string {
+export function resolveApiUrl(apiUrl?: string): string {
   const raw = (apiUrl ?? '').trim()
   if (!raw) {
     return window.location.origin
@@ -321,10 +323,13 @@ export function useChat(options: UseChatOptions) {
       role: 'assistant',
       content,
       channel: 'widget',
+      greeting: true,
     })
   }
 
-  async function sendMessage(text: string) {
+  async function sendMessage(
+    text: string,
+  ): Promise<{ message: ChatMessage; ok: boolean } | undefined> {
     const trimmed = text.trim()
     if (!trimmed || isLoading.value) return
     await historyReady
@@ -352,6 +357,7 @@ export function useChat(options: UseChatOptions) {
     messages.value.push(assistantMsg)
 
     const startedAt = Date.now()
+    let ok = true
     try {
       // stream:false — надёжнее для встраивания; ответ целиком как JSON
       const response = await fetch(`${apiBase()}/v1/chat`, {
@@ -388,12 +394,15 @@ export function useChat(options: UseChatOptions) {
         .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)
         .slice(0, suggestionCount)
     } catch (e) {
+      ok = false
+      assistantMsg.failed = true
       assistantMsg.content = 'Извините, у меня не получилось обработать запрос, попробуйте позже'
       assistantMsg.streaming = false
       error.value = e instanceof Error ? e.message : 'Unknown error'
     } finally {
       isLoading.value = false
     }
+    return { message: assistantMsg, ok }
   }
 
   return {

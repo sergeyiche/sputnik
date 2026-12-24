@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useChat, type ChatMessage, type ChatSource } from '../composables/useChat'
+import { useVoiceInput } from '../composables/useVoiceInput'
+import { useVoiceOutput } from '../composables/useVoiceOutput'
 
 const props = withDefaults(
   defineProps<{
@@ -126,6 +128,67 @@ const {
   apiUrl: resolvedApiUrl,
 })
 
+const {
+  supported: micSupported,
+  recording: voiceRecording,
+  transcribing: voiceTranscribing,
+  level: voiceLevel,
+  error: voiceInputError,
+  start: startVoiceRecording,
+  stop: stopVoiceRecording,
+  cancel: cancelVoiceRecording,
+} = useVoiceInput({ apiUrl: resolvedApiUrl })
+
+const {
+  state: playbackState,
+  error: voiceOutputError,
+  currentMessageId: speakingMessageId,
+  playMessage,
+  stop: stopPlayback,
+  reset: resetPlayback,
+} = useVoiceOutput({ apiUrl: resolvedApiUrl })
+
+const voiceConfigEnabled = ref(false)
+const voiceServerAvailable = ref(false)
+const voiceInputPending = ref(false)
+const voiceActive = computed(() => voiceConfigEnabled.value && voiceServerAvailable.value)
+const voiceError = computed(() => voiceInputError.value || voiceOutputError.value)
+const micStyle = computed<Record<string, string>>(() => ({
+  '--pcw-level': String(voiceLevel.value),
+}))
+const lastAssistantMessage = computed(() => {
+  for (let index = messages.value.length - 1; index >= 0; index -= 1) {
+    const msg = messages.value[index]
+    if (
+      msg.role === 'assistant' &&
+      !msg.streaming &&
+      msg.content.trim() &&
+      !msg.greeting &&
+      !msg.failed
+    ) {
+      return msg
+    }
+  }
+  return null
+})
+const micDisabled = computed(
+  () => isLoading.value || voiceTranscribing.value || !micSupported.value,
+)
+const sendDisabled = computed(
+  () =>
+    isLoading.value ||
+    voiceRecording.value ||
+    voiceTranscribing.value ||
+    !inputText.value.trim(),
+)
+
+watch(
+  () => lastAssistantMessage.value?.id,
+  (id) => {
+    if (id && speakingMessageId.value && id !== speakingMessageId.value) stopPlayback()
+  },
+)
+
 onMounted(async () => {
   window.addEventListener('sputnik-open', onExternalOpen)
   if (!resolvedApiUrl) return
@@ -144,6 +207,8 @@ onMounted(async () => {
     }
     if (data.primary_color) brand.value = data.primary_color
     if (data.variant === 'outline') variant.value = 'outline'
+    if (typeof data.voice_enabled === 'boolean') voiceConfigEnabled.value = data.voice_enabled
+    if (typeof data.voice_available === 'boolean') voiceServerAvailable.value = data.voice_available
     if (isWidgetPosition(data.position)) {
       position.value = data.position
       placeInitially()
@@ -155,6 +220,7 @@ onMounted(async () => {
 })
 
 const inputText = ref('')
+const inputEl = ref<HTMLTextAreaElement | null>(null)
 const messagesEl = ref<HTMLElement | null>(null)
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -174,6 +240,8 @@ watch(
       window.addEventListener('keydown', onGlobalKeydown)
     } else {
       window.removeEventListener('keydown', onGlobalKeydown)
+      cancelVoiceRecording()
+      stopPlayback()
     }
   },
 )
@@ -245,15 +313,64 @@ function sourceMeta(source: ChatSource): string {
 
 async function submit() {
   const text = inputText.value
+  if (!text.trim() || isLoading.value || voiceRecording.value || voiceTranscribing.value) return
+  const wasVoice = voiceInputPending.value
+  voiceInputPending.value = false
   inputText.value = ''
+  stopPlayback()
+  const result = await sendMessage(text)
+  await scrollToBottom()
+  if (wasVoice && result?.ok && voiceActive.value) {
+    void playMessage(result.message.id, result.message.content)
+  }
+}
+
+async function askSuggestion(text: string) {
+  if (voiceRecording.value || voiceTranscribing.value) return
+  inputText.value = ''
+  voiceInputPending.value = false
+  stopPlayback()
   await sendMessage(text)
   await scrollToBottom()
 }
 
-async function askSuggestion(text: string) {
-  inputText.value = ''
-  await sendMessage(text)
-  await scrollToBottom()
+function onInput() {
+  if (!inputText.value.trim()) voiceInputPending.value = false
+  if (voiceInputError.value) voiceInputError.value = null
+}
+
+async function onMicClick() {
+  if (voiceRecording.value) {
+    const recognized = await stopVoiceRecording()
+    if (recognized) {
+      const current = inputText.value.trim()
+      inputText.value = current ? `${current} ${recognized}` : recognized
+      voiceInputPending.value = true
+      await nextTick()
+      inputEl.value?.focus()
+    }
+    return
+  }
+  stopPlayback()
+  await startVoiceRecording()
+}
+
+async function onPlayStopClick() {
+  if (playbackState.value !== 'idle') {
+    stopPlayback()
+    return
+  }
+  const message = lastAssistantMessage.value
+  if (!message) return
+  await playMessage(message.id, message.content)
+}
+
+function onClearChat() {
+  cancelVoiceRecording()
+  resetPlayback()
+  voiceInputPending.value = false
+  voiceInputError.value = null
+  clearChat()
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -563,7 +680,7 @@ onUnmounted(() => {
             class="pcw-icon-btn"
             type="button"
             title="Очистить диалог"
-            @click="clearChat"
+            @click="onClearChat"
           >
             ↺
           </button>
@@ -736,22 +853,86 @@ onUnmounted(() => {
           </div>
         </div>
         <textarea
+          ref="inputEl"
           v-model="inputText"
           class="pcw-input"
           :placeholder="placeholder"
           rows="2"
           :disabled="isLoading"
+          @input="onInput"
           @keydown="onKeydown"
         />
-        <button
-          class="pcw-send"
-          type="button"
-          :disabled="isLoading || !inputText.trim()"
-          @click="submit"
-        >
-          <span v-if="isLoading" class="pcw-spinner" aria-label="Отправка" />
-          <template v-else>Отправить</template>
-        </button>
+        <p v-if="voiceError" class="pcw-voice-error" role="alert">{{ voiceError }}</p>
+        <div class="pcw-input-actions">
+          <button
+            v-if="voiceActive && lastAssistantMessage"
+            class="pcw-voice-btn pcw-voice-play"
+            :class="{ 'is-playing': playbackState === 'playing', 'is-loading': playbackState === 'loading' }"
+            type="button"
+            :disabled="voiceRecording || voiceTranscribing"
+            :aria-label="
+              playbackState === 'playing'
+                ? 'Остановить озвучку'
+                : playbackState === 'loading'
+                  ? 'Остановить подготовку озвучки'
+                  : 'Озвучить ответ'
+            "
+            :title="playbackState === 'idle' ? 'Озвучить ответ' : 'Остановить озвучку'"
+            @click="onPlayStopClick"
+          >
+            <span v-if="playbackState === 'loading'" class="pcw-voice-spinner" aria-hidden="true" />
+            <svg
+              v-else-if="playbackState === 'playing'"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+            >
+              <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M8 5.5 18 12 8 18.5Z" fill="currentColor" />
+            </svg>
+          </button>
+          <button
+            v-if="voiceActive"
+            class="pcw-voice-btn pcw-voice-mic"
+            :class="{ 'is-recording': voiceRecording, 'is-transcribing': voiceTranscribing }"
+            :style="micStyle"
+            type="button"
+            :disabled="micDisabled"
+            :aria-label="voiceRecording ? 'Остановить запись' : 'Записать голосовой вопрос'"
+            :title="
+              !micSupported
+                ? 'Микрофон недоступен в этом браузере'
+                : voiceRecording
+                  ? 'Остановить запись'
+                  : 'Записать голосовой вопрос'
+            "
+            @click="onMicClick"
+          >
+            <span v-if="voiceTranscribing" class="pcw-voice-spinner" aria-hidden="true" />
+            <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3ZM19 11a7 7 0 0 1-14 0M12 18v3M8 21h8"
+              />
+            </svg>
+          </button>
+          <button
+            class="pcw-send"
+            type="button"
+            :disabled="sendDisabled"
+            @click="submit"
+          >
+            <span v-if="isLoading" class="pcw-spinner" aria-label="Отправка" />
+            <template v-else>Отправить</template>
+          </button>
+        </div>
       </footer>
       </div>
     </div>
@@ -807,6 +988,7 @@ onUnmounted(() => {
 .pcw-launcher,
 .pcw-icon-btn,
 .pcw-send,
+.pcw-voice-btn,
 .pcw-suggestion,
 .pcw-sources__toggle,
 .pcw-legal-help,
@@ -1463,7 +1645,7 @@ onUnmounted(() => {
 }
 
 .pcw-input {
-  flex: 1;
+  flex: 1 1 100%;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   padding: 10px 12px;
@@ -1481,12 +1663,24 @@ onUnmounted(() => {
   outline-offset: 0;
 }
 
+.pcw-input-actions {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .pcw-send {
   background: var(--pcw-brand);
   color: #fff;
   border: none;
   border-radius: 10px;
   padding: 0 16px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1495,6 +1689,93 @@ onUnmounted(() => {
 .pcw-send:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.pcw-voice-error {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.pcw-voice-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pcw-brand-soft);
+  color: var(--pcw-brand-ink);
+  cursor: pointer;
+  transition:
+    transform 0.08s linear,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.pcw-voice-btn:hover:not(:disabled) {
+  background: var(--pcw-brand);
+  color: #fff;
+}
+
+.pcw-voice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pcw-voice-mic.is-recording {
+  background: var(--pcw-brand);
+  color: #fff;
+  transform: scale(calc(1 + var(--pcw-level, 0) * 0.28));
+  box-shadow: 0 0 calc(var(--pcw-level, 0) * 10px) var(--pcw-brand-shadow);
+}
+
+.pcw-voice-mic.is-recording::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--pcw-brand);
+  opacity: calc(0.15 + var(--pcw-level, 0) * 0.65);
+  transform: scale(calc(1 + var(--pcw-level, 0) * 0.18));
+  pointer-events: none;
+}
+
+.pcw-voice-play.is-playing {
+  background: var(--pcw-brand);
+  color: #fff;
+  animation: pcw-voice-pulse 1.2s ease-in-out infinite;
+}
+
+.pcw-voice-play.is-loading {
+  background: var(--pcw-brand);
+  color: #fff;
+}
+
+.pcw-voice-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: pcw-spin 0.8s linear infinite;
+}
+
+@keyframes pcw-voice-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 var(--pcw-brand-shadow);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 6px transparent;
+  }
 }
 
 .pcw-typing {
@@ -1561,8 +1842,16 @@ onUnmounted(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .pcw-typing__ellipsis span,
-  .pcw-spinner {
+  .pcw-spinner,
+  .pcw-voice-spinner {
     animation-duration: 2.4s;
+  }
+
+  .pcw-voice-mic.is-recording,
+  .pcw-voice-mic.is-recording::after,
+  .pcw-voice-play.is-playing {
+    animation: none;
+    transform: none;
   }
 }
 

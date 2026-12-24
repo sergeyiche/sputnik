@@ -46,6 +46,17 @@ async function copyButtonSnippet() {
       </span>
     </label>
     <label class="check"><input v-model="form.show_sources" type="checkbox" /> Показывать источники</label>
+    <label class="check">
+      <input v-model="form.voice_enabled" type="checkbox" :disabled="form.voice_available === false" />
+      Голосовой ввод и озвучивание ответов
+    </label>
+    <small v-if="form.voice_available === false" class="hint">
+      Голосовой провайдер на сервере не настроен — функция недоступна, пока не заданы ключи.
+    </small>
+    <small v-else class="hint">
+      Кнопка микрофона появится слева от отправки. Ответ на голосовой вопрос будет озвучиваться;
+      кнопка stop/play слева от микрофона позволит остановить или повторить озвучку.
+    </small>
     <label>Положение виджета
       <select v-model="form.position">
         <option value="bottom-right">Снизу справа (по умолчанию)</option>

@@ -5,6 +5,7 @@ jsonschema>=4.0.0
 python-dotenv>=1.0.0
 httpx>=0.28.0
 python-multipart>=0.0.18
+websocket-client>=1.8.0
 mailtrap>=2.0.0
 
 langchain>=0.3.0

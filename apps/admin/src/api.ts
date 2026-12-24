@@ -379,6 +379,8 @@ export interface WidgetSettings {
   greeting: string
   auto_open_enabled: boolean
   auto_open_delay_seconds: number
+  voice_enabled: boolean
+  voice_available?: boolean
   disclaimer: string
   legal_notes: string
   position: string

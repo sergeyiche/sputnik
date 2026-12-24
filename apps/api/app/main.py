@@ -14,7 +14,7 @@ from apps.api.app.logging_config import configure_logging
 
 configure_logging()
 
-from apps.api.app.api.routes import admin, agent, care, chat, gigachat, health, knowledge, platform, quality, suggestions, widget
+from apps.api.app.api.routes import admin, agent, care, chat, gigachat, health, knowledge, platform, quality, suggestions, voice, widget
 from apps.api.app.config import settings
 from apps.api.app.host_middleware import PlatformHostMiddleware
 
@@ -112,6 +112,7 @@ app.include_router(agent.agent_router)
 app.include_router(quality.router)
 app.include_router(platform.router)
 app.include_router(widget.router)
+app.include_router(voice.router)
 
 
 @app.exception_handler(AgentApiError)

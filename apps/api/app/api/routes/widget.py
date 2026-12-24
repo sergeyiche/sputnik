@@ -14,6 +14,7 @@ from apps.api.app.deps import drop_tenant_pipeline, get_platform_store
 from apps.api.app.deps import _data_root
 from packages.platform.context import scope_var, tenant_var
 from packages.platform.layout import layout_for
+from packages.voice.base import voice_available
 from packages.platform.store import (
     DEFAULT_WIDGET_POSITION,
     DEFAULT_WIDGET_VARIANT,
@@ -45,6 +46,7 @@ class WidgetSettingsBody(BaseModel):
     legal_notes: str = Field(default="", max_length=3000)
     position: str = Field(default=DEFAULT_WIDGET_POSITION)
     variant: str = Field(default=DEFAULT_WIDGET_VARIANT)
+    voice_enabled: bool = False
 
 
 _CABINET = frozenset({"pending", "active", "suspended"})
@@ -83,6 +85,8 @@ def _public(store: PlatformStore, tenant) -> dict:
         "legal_notes": settings_row.legal_notes,
         "position": position,
         "variant": settings_row.variant if settings_row.variant in WIDGET_VARIANTS else DEFAULT_WIDGET_VARIANT,
+        "voice_enabled": settings_row.voice_enabled,
+        "voice_available": voice_available(),
         "logo_url": f"{origin}/v1/widget/logo" if settings_row.logo_name else "",
         "origin": origin,
         "snippet": (
@@ -176,6 +180,7 @@ def put_widget(payload: WidgetSettingsBody, store: PlatformStore = Depends(get_p
             auto_open_delay_seconds=payload.auto_open_delay_seconds,
             position=payload.position,
             variant=payload.variant,
+            voice_enabled=payload.voice_enabled,
         )
     except PlatformError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -211,6 +216,7 @@ async def upload_logo(
         auto_open_delay_seconds=current.auto_open_delay_seconds,
         position=current.position,
         variant=current.variant,
+        voice_enabled=current.voice_enabled,
         logo_name=name,
     )
     return _public(store, tenant)

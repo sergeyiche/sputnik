@@ -130,6 +130,7 @@ class WidgetSettings:
     variant: str = DEFAULT_WIDGET_VARIANT
     auto_open_enabled: bool = False
     auto_open_delay_seconds: int = DEFAULT_AUTO_OPEN_DELAY_SECONDS
+    voice_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -1464,6 +1465,7 @@ class PlatformStore:
             auto_open_delay_seconds=int(row["auto_open_delay_seconds"] or DEFAULT_AUTO_OPEN_DELAY_SECONDS),
             position=row["position"] or DEFAULT_WIDGET_POSITION,
             variant=row["variant"] if row["variant"] in WIDGET_VARIANTS else DEFAULT_WIDGET_VARIANT,
+            voice_enabled=bool(row["voice_enabled"]),
         )
 
     def update_settings(
@@ -1482,6 +1484,7 @@ class PlatformStore:
         position: str = DEFAULT_WIDGET_POSITION,
         logo_name: str | None = None,
         variant: str = DEFAULT_WIDGET_VARIANT,
+        voice_enabled: bool = False,
     ) -> WidgetSettings:
         title = title.strip()
         description = description.strip()
@@ -1528,12 +1531,13 @@ class PlatformStore:
                 auto_open_delay_seconds,
                 position,
                 variant,
+                int(bool(voice_enabled)),
             ]
             sql = """
                 UPDATE widget_settings
                 SET title = ?, description = ?, primary_color = ?, show_sources = ?,
                     greeting = ?, disclaimer = ?, legal_notes = ?, auto_open_enabled = ?,
-                    auto_open_delay_seconds = ?, position = ?, variant = ?
+                    auto_open_delay_seconds = ?, position = ?, variant = ?, voice_enabled = ?
             """
             if logo_name is not None:
                 sql += ", logo_name = ?"
@@ -1733,7 +1737,8 @@ class PlatformStore:
                     auto_open_enabled INTEGER NOT NULL DEFAULT 0,
                     auto_open_delay_seconds INTEGER NOT NULL DEFAULT 10,
                     position TEXT NOT NULL DEFAULT 'bottom-right',
-                    variant TEXT NOT NULL DEFAULT 'filled'
+                    variant TEXT NOT NULL DEFAULT 'filled',
+                    voice_enabled INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS usage_daily (
                     tenant_id INTEGER NOT NULL REFERENCES tenants(id),
@@ -1875,6 +1880,10 @@ class PlatformStore:
             if "variant" not in widget_columns:
                 conn.execute(
                     "ALTER TABLE widget_settings ADD COLUMN variant TEXT NOT NULL DEFAULT 'filled'"
+                )
+            if "voice_enabled" not in widget_columns:
+                conn.execute(
+                    "ALTER TABLE widget_settings ADD COLUMN voice_enabled INTEGER NOT NULL DEFAULT 0"
                 )
             signup_columns = {row[1] for row in conn.execute("PRAGMA table_info(signups)")}
             if "consent_at" not in signup_columns:
