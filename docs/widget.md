@@ -98,6 +98,14 @@ window.ParkinsonChatWidget.mount(document.querySelector('#chat'), {
 - **Длинные ответы** делятся на фрагменты до 3500 символов и озвучиваются
   последовательно.
 
+Микрофон доступен только в secure context: по HTTPS или на `localhost`. При
+локальном запуске по `http://<slug>.spootnik.local:8080` Firefox и Chrome не
+отдают `navigator.mediaDevices`, и кнопка микрофона остается недоступной. Для
+локальной отладки в Firefox можно временно включить
+`media.devices.insecure.enabled` и `media.getusermedia.insecure.enabled`
+(`about:config` или `user.js` профиля); это ослабляет правило для всего профиля,
+поэтому после проверки настройки стоит убрать.
+
 Провайдер: `GIGACHAT_SPEECH_TOKEN` из Cloud.ru Foundation Models; контракты
 приведены в `docs/speech.md`. По умолчанию STT — `GigaChat/GigaASR` (HTTP), TTS —
 `GigaChat/SaluteSpeech` (WebSocket), голос `Mer-Operator`. Провайдер меняется
