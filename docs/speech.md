@@ -4,6 +4,8 @@
 > ключ — Foundation Models API Key Secret. См. `docs/widget.md`, раздел «Голос».
 > Не используйте для речи `SPUTNIK_AGENT_TOKEN`: это ключ агентского API,
 > Foundation Models отвечает на него `invalid api key secret`.
+> Браузерные WebM/MP4 нормализуются в WAV перед GigaASR (GigaASR принимает
+> wav, mp3, flac, ogg/opus); это делает `packages/voice/gigachat.py`.
 
 GigaASR
 

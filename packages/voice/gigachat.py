@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import os
+import subprocess
 import wave
 from dataclasses import dataclass
 
@@ -37,6 +38,21 @@ DEFAULT_LANGUAGE = "ru"
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
+# GigaASR accepts these formats (docs/speech.md and live check).
+_SUPPORTED_STT_TYPES = {
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "audio/x-pn-wav",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/flac",
+    "audio/x-flac",
+    "audio/ogg",
+    "audio/opus",
+    "audio/x-ogg",
+}
+
 
 def _clean_transcript(text: str) -> str:
     value = (text or "").strip()
@@ -45,6 +61,47 @@ def _clean_transcript(text: str) -> str:
     if value.startswith("«") and value.endswith("»"):
         value = value[1:-1].strip()
     return value
+
+
+def _convert_to_wav(audio: bytes, *, timeout: float) -> bytes:
+    """Transcode browser video/audio containers to 16 kHz mono WAV."""
+    try:
+        import imageio_ffmpeg
+    except ImportError as exc:  # pragma: no cover - dependency is in requirements
+        raise VoiceProviderError("Не удалось подготовить аудио для распознавания") from exc
+    try:
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                "pipe:0",
+                "-f",
+                "wav",
+                "-acodec",
+                "pcm_s16le",
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "pipe:1",
+            ],
+            input=audio,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.info("Audio normalization failed: %s", type(exc).__name__)
+        raise VoiceProviderError("Не удалось подготовить аудио для распознавания") from exc
+    if result.returncode != 0 or not result.stdout:
+        logger.info("Audio normalization returned %s", result.returncode)
+        raise VoiceProviderError("Не удалось подготовить аудио для распознавания")
+    return result.stdout
 
 
 def _pcm_to_wav(pcm: bytes, *, channels: int = 1, rate: int = 24000) -> bytes:
@@ -142,6 +199,13 @@ class GigaChatVoiceProvider:
             raise VoiceUnavailable("Ключ GigaChat Speech не задан")
         if len(audio) > self._settings.max_audio_bytes:
             raise VoiceUnavailable("Аудио длиннее допустимого размера")
+        normalized_type = content_type
+        normalized_name = filename
+        payload = audio
+        if content_type.lower() not in _SUPPORTED_STT_TYPES:
+            payload = _convert_to_wav(audio, timeout=self._settings.timeout)
+            normalized_type = "audio/wav"
+            normalized_name = "question.wav"
         try:
             with httpx.Client(timeout=self._settings.timeout) as client:
                 response = client.post(
@@ -153,7 +217,7 @@ class GigaChatVoiceProvider:
                         "language": self._settings.language,
                         "temperature": str(self._settings.temperature),
                     },
-                    files={"file": (filename, audio, content_type)},
+                    files={"file": (normalized_name, payload, normalized_type)},
                 )
         except httpx.HTTPError as exc:
             logger.info("GigaASR request failed: %s", type(exc).__name__)

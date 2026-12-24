@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
+import subprocess
 import wave
 
+import imageio_ffmpeg
 import pytest
 
 from packages.voice.base import VoiceProviderError, VoiceUnavailable
@@ -78,14 +81,14 @@ def test_transcribe_sends_audio_to_cloud_asr(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(gigachat_voice.httpx, "Client", _FakeHttpClient)
     provider = GigaChatVoiceProvider(settings=_settings())
 
-    text = provider.transcribe(b"audio", content_type="audio/webm", filename="question.webm")
+    text = provider.transcribe(b"audio", content_type="audio/wav", filename="question.wav")
 
     assert text == "Привет, как дела?"
     call = _FakeHttpClient.calls[0]
     assert call["url"] == "https://foundation-models.api.cloud.ru/v1/audio/transcriptions"
     assert call["data"]["model"] == "GigaChat/GigaASR"
     assert call["data"]["language"] == "ru"
-    assert call["files"] == {"file": ("question.webm", b"audio", "audio/webm")}
+    assert call["files"] == {"file": ("question.wav", b"audio", "audio/wav")}
     assert call["headers"]["Authorization"] == "Bearer test-token"
 
 
@@ -97,7 +100,7 @@ def test_transcribe_handles_json_response(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(gigachat_voice.httpx, "Client", JsonClient)
     provider = GigaChatVoiceProvider(settings=_settings())
 
-    assert provider.transcribe(b"audio", content_type="audio/webm") == "Привет, как дела?"
+    assert provider.transcribe(b"audio", content_type="audio/wav") == "Привет, как дела?"
 
 
 def test_transcribe_raises_voice_error_on_http_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,7 +112,7 @@ def test_transcribe_raises_voice_error_on_http_failure(monkeypatch: pytest.Monke
     provider = GigaChatVoiceProvider(settings=_settings())
 
     with pytest.raises(VoiceProviderError):
-        provider.transcribe(b"audio", content_type="audio/webm")
+        provider.transcribe(b"audio", content_type="audio/wav")
 
 
 def test_transcribe_rejects_too_large_audio_before_network(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,7 +121,7 @@ def test_transcribe_rejects_too_large_audio_before_network(monkeypatch: pytest.M
     provider = GigaChatVoiceProvider(settings=_settings())
 
     with pytest.raises(VoiceUnavailable):
-        provider.transcribe(b"x" * 2048, content_type="audio/webm")
+        provider.transcribe(b"x" * 2048, content_type="audio/wav")
     assert _FakeHttpClient.calls == []
 
 
@@ -127,7 +130,7 @@ def test_empty_audio_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gigachat_voice.httpx, "Client", _FakeHttpClient)
     provider = GigaChatVoiceProvider(settings=_settings())
 
-    assert provider.transcribe(b"", content_type="audio/webm") == ""
+    assert provider.transcribe(b"", content_type="audio/wav") == ""
     assert _FakeHttpClient.calls == []
 
 
@@ -135,7 +138,7 @@ def test_missing_token_makes_provider_unavailable() -> None:
     provider = GigaChatVoiceProvider(settings=_settings(token=""))
     assert provider.available is False
     with pytest.raises(VoiceUnavailable):
-        provider.transcribe(b"audio", content_type="audio/webm")
+        provider.transcribe(b"audio", content_type="audio/wav")
 
 
 def test_synthesize_uses_realtime_websocket(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,3 +173,46 @@ def test_synthesize_raises_on_error_event(monkeypatch: pytest.MonkeyPatch) -> No
 
     with pytest.raises(VoiceProviderError):
         provider.synthesize("Проверка")
+
+
+@pytest.mark.parametrize(
+    ("extension", "mime", "ffmpeg_args"),
+    [
+        ("webm", "audio/webm", ["-c:a", "libopus", "-b:a", "32k", "-f", "webm"]),
+        ("m4a", "audio/mp4", ["-c:a", "aac", "-b:a", "48k", "-f", "ipod"]),
+    ],
+)
+def test_transcribe_converts_browser_formats_to_wav(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: object,
+    extension: str,
+    mime: str,
+    ffmpeg_args: list[str],
+) -> None:
+    """Chrome sends WebM and Safari sends MP4; GigaASR accepts WAV."""
+    _FakeHttpClient.calls = []
+    monkeypatch.setattr(gigachat_voice.httpx, "Client", _FakeHttpClient)
+
+    wav_buffer = io.BytesIO()
+    with wave.open(wav_buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b"\x00\x00" * 1600)
+
+    source = tmp_path / "question.wav"  # type: ignore[operator]
+    target = tmp_path / f"question.{extension}"  # type: ignore[operator]
+    source.write_bytes(wav_buffer.getvalue())
+    subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-i", str(source), *ffmpeg_args, str(target)],
+        check=True,
+        capture_output=True,
+    )
+
+    provider = GigaChatVoiceProvider(settings=_settings())
+    provider.transcribe(target.read_bytes(), content_type=mime, filename=f"question.{extension}")
+
+    uploaded = _FakeHttpClient.calls[0]["files"]["file"]
+    assert uploaded[0] == "question.wav"
+    assert uploaded[2] == "audio/wav"
+    assert uploaded[1].startswith(b"RIFF")

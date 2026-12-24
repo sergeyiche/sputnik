@@ -47,6 +47,10 @@ _ALLOWED_AUDIO = {
     "audio/opus",
     "audio/x-m4a",
     "audio/m4a",
+    "audio/flac",
+    "audio/x-flac",
+    "audio/aac",
+    "audio/x-aac",
 }
 _EXTENSION_TYPES = {
     ".webm": "audio/webm",
@@ -54,19 +58,18 @@ _EXTENSION_TYPES = {
     ".m4a": "audio/mp4",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
-    ".ogg": "audio/x-ogg",
+    ".ogg": "audio/ogg",
     ".opus": "audio/opus",
-    ".oga": "audio/x-ogg",
+    ".oga": "audio/ogg",
     ".weba": "audio/webm",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
 }
 
 
 def _audio_type(upload: UploadFile) -> str:
     declared = (upload.content_type or "").split(";", 1)[0].strip().lower()
     if declared in _ALLOWED_AUDIO:
-        # GigaChat expects audio/x-ogg for Ogg packets.
-        if declared == "audio/ogg":
-            return "audio/x-ogg"
         return declared
     suffix = PurePath(upload.filename or "").suffix.lower()
     fallback = _EXTENSION_TYPES.get(suffix)
