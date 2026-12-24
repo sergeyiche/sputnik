@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 
 export interface ChatSource {
   index: number
@@ -347,13 +347,15 @@ export function useChat(options: UseChatOptions) {
     }
     messages.value.push(userMsg)
 
-    const assistantMsg: ChatMessage = {
+    // Must be reactive: content/streaming/failed are mutated after the push.
+    // A plain object would leave computeds such as lastAssistantMessage stale.
+    const assistantMsg = reactive<ChatMessage>({
       id: generateId(),
       role: 'assistant',
       content: '',
       streaming: true,
       channel: 'widget',
-    }
+    })
     messages.value.push(assistantMsg)
 
     const startedAt = Date.now()
