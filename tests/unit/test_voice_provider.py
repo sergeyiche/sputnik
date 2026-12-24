@@ -13,7 +13,11 @@ import pytest
 
 from packages.voice.base import VoiceProviderError, VoiceUnavailable
 from packages.voice import gigachat as gigachat_voice
-from packages.voice.gigachat import GigaChatVoiceProvider, GigaChatVoiceSettings
+from packages.voice.gigachat import (
+    GigaChatVoiceProvider,
+    GigaChatVoiceSettings,
+    _split_tts_text,
+)
 
 
 def _settings(**overrides: object) -> GigaChatVoiceSettings:
@@ -216,3 +220,52 @@ def test_transcribe_converts_browser_formats_to_wav(
     assert uploaded[0] == "question.wav"
     assert uploaded[2] == "audio/wav"
     assert uploaded[1].startswith(b"RIFF")
+
+
+def test_split_tts_text_keeps_chunks_small_and_complete() -> None:
+    text = "Первое предложение. Второе предложение. Третье предложение."
+    chunks = _split_tts_text(text, 30)
+
+    assert len(chunks) >= 2
+    assert all(len(chunk) <= 30 for chunk in chunks)
+    assert " ".join(chunks) == text
+
+
+def test_synthesize_splits_long_text_into_multiple_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _FakeWebSocket.sent = []
+    delta = base64.b64encode(b"\x01\x00").decode()
+    _FakeWebSocket.events = [
+        json.dumps({"type": "response.output_audio.delta", "delta": delta}),
+        json.dumps({"type": "response.done", "response": {"status": "completed"}}),
+    ] * 5
+    monkeypatch.setattr(gigachat_voice.websocket, "create_connection", _FakeWebSocket)
+    provider = GigaChatVoiceProvider(settings=_settings(tts_chunk_chars=30))
+
+    audio = provider.synthesize("Первое предложение. Второе предложение. Третье предложение.")
+
+    assert len(_FakeWebSocket.sent) >= 2
+    assert audio.content_type == "audio/wav"
+    assert audio.data.startswith(b"RIFF")
+
+
+def test_synthesize_falls_back_to_smaller_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def fake_pcm(self: GigaChatVoiceProvider, text: str, *, voice: str | None = None) -> bytes:
+        calls.append(text)
+        if len(text) > 50:
+            raise gigachat_voice.VoiceProviderError("upstream failure")
+        return b"\x02\x00"
+
+    monkeypatch.setattr(GigaChatVoiceProvider, "_synthesize_pcm", fake_pcm)
+    provider = GigaChatVoiceProvider(settings=_settings(tts_chunk_chars=200))
+
+    audio = provider.synthesize("Первое предложение. Второе предложение. Третье предложение.")
+
+    assert audio.data.startswith(b"RIFF")
+    assert "Первое предложение." in calls
+    assert "Второе предложение." in calls

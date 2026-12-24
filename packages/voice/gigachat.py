@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import os
+import re
 import subprocess
 import wave
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ DEFAULT_TTS_VOICE = "Mer-Operator"
 DEFAULT_LANGUAGE = "ru"
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_MAX_AUDIO_BYTES = 10 * 1024 * 1024
+DEFAULT_TTS_CHUNK_CHARS = 350
 
 # GigaASR accepts these formats (docs/speech.md and live check).
 _SUPPORTED_STT_TYPES = {
@@ -104,6 +106,64 @@ def _convert_to_wav(audio: bytes, *, timeout: float) -> bytes:
     return result.stdout
 
 
+def _split_tts_text(text: str, max_chars: int) -> list[str]:
+    """Split text on sentence boundaries, keeping each request small.
+
+    The realtime TTS service can fail on a long combined answer even when each
+    sentence works on its own. Sentence-sized requests avoid that upstream
+    failure and keep playback deterministic.
+    """
+    normalized = " ".join((text or "").split())
+    if not normalized:
+        return []
+    if len(normalized) <= max_chars:
+        return [normalized]
+
+    sentences = re.split(r"(?<=[.!?…])\s+", normalized)
+    chunks: list[str] = []
+    current = ""
+
+    def flush() -> None:
+        nonlocal current
+        if current:
+            chunks.append(current)
+            current = ""
+
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if len(sentence) > max_chars:
+            flush()
+            piece = ""
+            for word in sentence.split():
+                if len(word) > max_chars:
+                    if piece:
+                        chunks.append(piece)
+                        piece = ""
+                    for start in range(0, len(word), max_chars):
+                        chunks.append(word[start : start + max_chars])
+                    continue
+                candidate = f"{piece} {word}".strip()
+                if len(candidate) > max_chars:
+                    if piece:
+                        chunks.append(piece)
+                    piece = word
+                else:
+                    piece = candidate
+            if piece:
+                chunks.append(piece)
+            continue
+        candidate = f"{current} {sentence}".strip()
+        if len(candidate) > max_chars:
+            flush()
+            current = sentence
+        else:
+            current = candidate
+    flush()
+    return chunks
+
+
 def _pcm_to_wav(pcm: bytes, *, channels: int = 1, rate: int = 24000) -> bytes:
     output = io.BytesIO()
     with wave.open(output, "wb") as wav:
@@ -125,6 +185,7 @@ class GigaChatVoiceSettings:
     temperature: float
     timeout: float
     max_audio_bytes: int
+    tts_chunk_chars: int = DEFAULT_TTS_CHUNK_CHARS
 
     @classmethod
     def from_env(cls) -> GigaChatVoiceSettings:
@@ -146,6 +207,12 @@ class GigaChatVoiceSettings:
             )
         except ValueError:
             max_bytes = DEFAULT_MAX_AUDIO_BYTES
+        try:
+            chunk_chars = int(
+                os.getenv("GIGACHAT_SPEECH_TTS_CHUNK_CHARS", str(DEFAULT_TTS_CHUNK_CHARS))
+            )
+        except ValueError:
+            chunk_chars = DEFAULT_TTS_CHUNK_CHARS
         return cls(
             token=token,
             base_url=os.getenv("GIGACHAT_SPEECH_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
@@ -156,6 +223,7 @@ class GigaChatVoiceSettings:
             temperature=min(1.0, max(0.0, temperature)),
             timeout=max(1.0, timeout),
             max_audio_bytes=max(64 * 1024, max_bytes),
+            tts_chunk_chars=max(80, min(2000, chunk_chars)),
         )
 
     @property
@@ -235,11 +303,8 @@ class GigaChatVoiceProvider:
                 pass
         return _clean_transcript(text)
 
-    def synthesize(self, text: str, *, voice: str | None = None) -> SynthesizedAudio:
-        if not text.strip():
-            raise VoiceUnavailable("Пустой текст для озвучки")
-        if not self._settings.token:
-            raise VoiceUnavailable("Ключ GigaChat Speech не задан")
+    def _synthesize_pcm(self, text: str, *, voice: str | None = None) -> bytes:
+        """Synthesize one request and return raw PCM (24 kHz, mono, s16le)."""
         try:
             connection = websocket.create_connection(
                 self._settings.realtime_url,
@@ -288,6 +353,11 @@ class GigaChatVoiceProvider:
                 if event_type == "response.output_audio.delta":
                     pcm.extend(base64.b64decode(event.get("delta", "")))
                 elif event_type == "error":
+                    error = event.get("error") or {}
+                    logger.info(
+                        "GigaChat TTS error event: %s",
+                        error.get("code") or error.get("type") or "unknown",
+                    )
                     raise VoiceProviderError("GigaChat Speech вернул ошибку")
                 elif event_type == "response.done":
                     status = event.get("response", {}).get("status")
@@ -305,6 +375,40 @@ class GigaChatVoiceProvider:
             except Exception:  # noqa: BLE001 - cleanup is best-effort
                 pass
 
+        if not pcm:
+            raise VoiceProviderError("Сервер не вернул аудио")
+        return bytes(pcm)
+
+    def _synthesize_chunk(
+        self, text: str, *, voice: str | None = None, depth: int = 0
+    ) -> bytes:
+        """Try a chunk, retry it, then recursively split it if the service fails."""
+        last_error: VoiceProviderError | None = None
+        for _ in range(2):
+            try:
+                return self._synthesize_pcm(text, voice=voice)
+            except VoiceProviderError as exc:
+                last_error = exc
+        assert last_error is not None
+        parts = _split_tts_text(text, max(20, len(text) // 2))
+        if len(parts) <= 1 or depth >= 3:
+            raise last_error
+        pcm = bytearray()
+        for part in parts:
+            pcm.extend(self._synthesize_chunk(part, voice=voice, depth=depth + 1))
+        return bytes(pcm)
+
+    def synthesize(self, text: str, *, voice: str | None = None) -> SynthesizedAudio:
+        if not text.strip():
+            raise VoiceUnavailable("Пустой текст для озвучки")
+        if not self._settings.token:
+            raise VoiceUnavailable("Ключ GigaChat Speech не задан")
+        chunks = _split_tts_text(text, self._settings.tts_chunk_chars)
+        if not chunks:
+            raise VoiceUnavailable("Пустой текст для озвучки")
+        pcm = bytearray()
+        for chunk in chunks:
+            pcm.extend(self._synthesize_chunk(chunk, voice=voice))
         if not pcm:
             raise VoiceProviderError("Сервер не вернул аудио")
         return SynthesizedAudio(_pcm_to_wav(bytes(pcm)), "audio/wav")
