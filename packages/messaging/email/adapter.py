@@ -48,13 +48,21 @@ class EmailPollResult:
     baseline: bool = False
 
 
+_HEADER_WS = re.compile(r"[\r\n\t]+")
+
+
+def _clean_header(value: object) -> str:
+    """Collapse folded header whitespace and block CR/LF header injection."""
+    return _HEADER_WS.sub(" ", str(value or "")).strip()
+
+
 def _header(value: object) -> str:
     if value is None:
         return ""
     try:
-        return str(make_header(decode_header(str(value)))).strip()
+        return _clean_header(make_header(decode_header(str(value))))
     except Exception:  # noqa: BLE001 - malformed headers must not stop mail
-        return str(value).strip()
+        return _clean_header(value)
 
 
 def _html_to_text(value: str) -> str:
@@ -231,24 +239,24 @@ class EmailAdapter:
         references: str = "",
         message_id: str = "",
     ) -> SendResult:
-        to_email = (external_id or "").strip()
+        to_email = _clean_header(external_id)
         if not to_email:
             return SendResult.failed("email recipient is empty")
         if not self.configured:
             return SendResult.failed("email transport is not configured")
         domain = self._from_address.partition("@")[2] or "spootnik.online"
-        mid = (message_id or make_msgid(domain=domain)).strip()
+        mid = _clean_header(message_id or make_msgid(domain=domain))
         message = EmailMessage()
-        message["From"] = f"{self._from_name} <{self._from_address}>"
+        message["From"] = _clean_header(f"{self._from_name} <{self._from_address}>")
         message["To"] = to_email
-        message["Subject"] = subject or "ИИ-помощник «Спутник»"
+        message["Subject"] = _clean_header(subject) or "ИИ-помощник «Спутник»"
         message["Date"] = formatdate(localtime=True)
         message["Message-ID"] = mid
-        message["Reply-To"] = reply_to or self._from_address
+        message["Reply-To"] = _clean_header(reply_to or self._from_address)
         if in_reply_to:
-            message["In-Reply-To"] = in_reply_to
+            message["In-Reply-To"] = _clean_header(in_reply_to)
         if references:
-            message["References"] = references
+            message["References"] = _clean_header(references)
         message["X-Sputnik-Auto"] = "1"
         message.set_content(text[:20000])
         try:

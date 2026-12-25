@@ -200,3 +200,65 @@ def test_parse_email_marks_dmarc_reports_as_auto() -> None:
     parsed = parse_email(message.as_bytes(), uid="20")
     assert parsed is not None
     assert parsed.auto is True
+
+
+def test_parse_email_unfolds_reply_headers() -> None:
+    raw = (
+        b"From: Anna <anna@example.com>\r\n"
+        b"To: privet@spootnik.online\r\n"
+        b"Subject: Re: =?UTF-8?B?0KLQtdGB0YI=?=\r\n\tcontinued\r\n"
+        b"Message-ID: <m3@example.com>\r\n"
+        b"In-Reply-To: <m2@example.com>\r\n"
+        b"References: <m1@example.com>\r\n\t<m2@example.com>\r\n"
+        b"\r\nBody\r\n"
+    )
+    parsed = parse_email(raw, uid="30")
+    assert parsed is not None
+    assert "\r" not in parsed.subject and "\n" not in parsed.subject
+    assert "\r" not in parsed.references and "\n" not in parsed.references
+
+
+def test_send_text_sanitizes_folded_headers(monkeypatch) -> None:
+    from packages.messaging.email.adapter import EmailAdapter
+
+    class _FakeSMTP:
+        def __init__(self):
+            self.message = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, username, password):
+            pass
+
+        def send_message(self, message):
+            self.message = message
+
+    smtp = _FakeSMTP()
+    adapter = EmailAdapter(
+        address="privet@spootnik.online",
+        smtp_host="smtp.example",
+        from_address="privet@spootnik.online",
+        imap_host="imap.example",
+        imap_username="privet@spootnik.online",
+        imap_password="secret",
+    )
+    monkeypatch.setattr(adapter, "_smtp", lambda: smtp)
+    monkeypatch.setattr(adapter, "_append_sent", lambda message: None)
+    result = adapter.send_text(
+        "client@example.com",
+        "Answer",
+        subject="Re: a\r\nb",
+        in_reply_to="<a@example.com>\r\n <b@example.com>",
+        references="<a@example.com>\r\n\t<b@example.com>",
+    )
+    assert result.ok
+    assert smtp.message is not None
+    assert "\r" not in smtp.message["Subject"] and "\n" not in smtp.message["Subject"]
+    assert "\r" not in smtp.message["References"] and "\n" not in smtp.message["References"]
